@@ -14,14 +14,19 @@ def create_app(*, web_dist: Path | None = None) -> FastAPI:
         return {"ok": True, "service": "glove-upper-computer"}
 
     if resolved_web_dist.is_dir():
+        resolved_web_dist = resolved_web_dist.resolve()
         assets = resolved_web_dist / "assets"
         if assets.is_dir():
             app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
         @app.get("/{path:path}")
         def spa(path: str) -> FileResponse:
-            requested = resolved_web_dist / path
-            if path and requested.is_file():
+            requested = (resolved_web_dist / path).resolve()
+            if (
+                path
+                and requested.is_relative_to(resolved_web_dist)
+                and requested.is_file()
+            ):
                 return FileResponse(requested)
             return FileResponse(resolved_web_dist / "index.html")
     else:
