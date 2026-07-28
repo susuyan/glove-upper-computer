@@ -1,10 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { loadDevices, saveDeviceMapping } from '../api/devices'
 import type { DevicesResponse, PortIdentity } from '../api/devices'
-import appCss from './app.css?raw'
 import App from './App'
+
+const appCss = readFileSync(resolve('src/app/app.css'), 'utf8')
+const hapticsCss = readFileSync(resolve('src/haptics/haptics.css'), 'utf8')
 
 vi.mock('../api/devices', async (importOriginal) => {
   const original = await importOriginal<typeof import('../api/devices')>()
@@ -18,13 +22,15 @@ vi.mock('../api/devices', async (importOriginal) => {
 vi.mock('../haptics/GloveDashboard', () => ({
   GloveDashboard: ({ devices, onOpenDevices }: {
     devices: DevicesResponse
-    onOpenDevices: () => void
+    onOpenDevices: (opener?: HTMLElement) => void
   }) => (
     <div>
       <output aria-label="Dashboard mapping">
         {devices.mapping.left?.path ?? 'none'} / {devices.mapping.right?.path ?? 'none'}
       </output>
-      <button type="button" onClick={onOpenDevices}>Open device setup</button>
+      <button type="button" onClick={(event) => onOpenDevices(event.currentTarget)}>
+        Open device setup
+      </button>
     </div>
   ),
 }))
@@ -116,6 +122,9 @@ describe('App', () => {
     const title = screen.getByRole('heading', { name: '触觉手套上位机' })
     expect(title.hidden).toBe(false)
     expect(appCss).not.toMatch(/\.app-header h1\s*\{[^}]*display:\s*none/s)
+    expect(hapticsCss).toMatch(
+      /@media \(max-width: 720px\)[\s\S]*?\.device-setup-panel\s*\{[^}]*max-width:\s*none/,
+    )
   })
 
   it('does not render multimodal navigation', async () => {
@@ -165,6 +174,23 @@ describe('App', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(settings)
+  })
+
+  it('restores focus to the Dashboard Devices opener after Done', async () => {
+    const partial = devices(port, null)
+    vi.mocked(loadDevices).mockResolvedValue(partial)
+    vi.mocked(saveDeviceMapping).mockResolvedValue(partial)
+    render(<App />)
+    await flushPromises()
+    const dashboardDevices = screen.getByRole('button', { name: 'Open device setup' })
+
+    fireEvent.click(dashboardDevices)
+    expect(document.activeElement).toBe(screen.getByLabelText('Left hand'))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and test' }))
+    await flushPromises()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    expect(document.activeElement).toBe(dashboardDevices)
   })
 
   it('does not force device setup open again after a one-hand mapping is dismissed', async () => {

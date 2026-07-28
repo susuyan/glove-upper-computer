@@ -20,6 +20,7 @@ export default function App() {
   const pendingRefreshRef = useRef(false)
   const autoOpenedRef = useRef(false)
   const settingsButtonRef = useRef<HTMLButtonElement>(null)
+  const setupOpenerRef = useRef<HTMLElement | null>(null)
   const setupWasOpenRef = useRef(false)
 
   const refreshDevices = useCallback(function refreshDevices() {
@@ -83,14 +84,25 @@ export default function App() {
     if (!devices || autoOpenedRef.current) return
     if (devices.mapping.left === null && devices.mapping.right === null) {
       autoOpenedRef.current = true
+      setupOpenerRef.current = null
       setSetupOpen(true)
     }
   }, [devices])
 
   useLayoutEffect(() => {
-    if (setupWasOpenRef.current && !setupOpen) settingsButtonRef.current?.focus()
+    if (setupWasOpenRef.current && !setupOpen) {
+      const opener = setupOpenerRef.current
+      const focusTarget = opener?.isConnected ? opener : settingsButtonRef.current
+      focusTarget?.focus()
+      setupOpenerRef.current = null
+    }
     setupWasOpenRef.current = setupOpen
   }, [setupOpen])
+
+  const openDeviceSetup = useCallback((opener?: HTMLElement) => {
+    setupOpenerRef.current = opener?.isConnected ? opener : null
+    setSetupOpen(true)
+  }, [])
 
   return (
     <div className="app-shell">
@@ -105,13 +117,13 @@ export default function App() {
           ref={settingsButtonRef}
           icon={Settings2}
           label="Device settings / 设备设置"
-          onClick={() => setSetupOpen(true)}
+          onClick={(event) => openDeviceSetup(event.currentTarget)}
         />
       </header>
 
       <div className="app-workspace" inert={setupOpen}>
         {devices ? (
-          <GloveDashboard devices={devices} onOpenDevices={() => setSetupOpen(true)} />
+          <GloveDashboard devices={devices} onOpenDevices={openDeviceSetup} />
         ) : loadError ? (
           <ServiceOffline message={loadError} onRetry={() => void refreshDevices()} />
         ) : (

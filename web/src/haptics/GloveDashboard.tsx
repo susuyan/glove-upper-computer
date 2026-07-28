@@ -35,7 +35,7 @@ const RESULT_DISPLAY_MS = 2_800
 
 interface GloveDashboardProps {
   devices: DevicesResponse
-  onOpenDevices: () => void
+  onOpenDevices: (opener?: HTMLElement) => void
   calibrate?: () => Promise<CalibrationResponse>
 }
 
@@ -220,7 +220,11 @@ export function GloveDashboard({
           <small>{devices.ports.length} devices discovered</small>
         </div>
         <div className="glove-dashboard-actions">
-          <PanelIconButton icon={Cable} label="Devices / 设备" onClick={onOpenDevices} />
+          <PanelIconButton
+            icon={Cable}
+            label="Devices / 设备"
+            onClick={(event) => onOpenDevices(event.currentTarget)}
+          />
           <PanelIconButton
             icon={Settings2}
             label="Glove Calibrate / 手套校准"
