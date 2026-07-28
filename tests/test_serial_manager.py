@@ -388,6 +388,53 @@ def test_later_lifecycle_call_waits_for_existing_hand_retirement(tmp_path: Path)
     manager.stop()
 
 
+def test_callback_skips_own_retirement_but_waits_for_other_hand(tmp_path: Path) -> None:
+    left_identity = port("COM7", "2-1")
+    right_identity = port("COM8", "2-2")
+    left_port = FakePort([b"left-first", b"left-stale"])
+    right_port = FakePort([b"right-first", b"right-stale"])
+    backend = FakeBackend(
+        [left_identity, right_identity],
+        {left_identity.path: left_port, right_identity.path: right_port},
+    )
+    store = ConfigStore(tmp_path / "config.json")
+    store.save(HostConfig(mapping=DeviceMapping(left=left_identity, right=right_identity)))
+    left_callback_entered = threading.Event()
+    right_callback_entered = threading.Event()
+    allow_left_reentry = threading.Event()
+    release_right_callback = threading.Event()
+    left_stop_completed = threading.Event()
+    published: list[bytes] = []
+    manager: SerialManager
+
+    def publish(message: bytes) -> None:
+        published.append(message)
+        if message == b"\x01left-first":
+            left_callback_entered.set()
+            assert allow_left_reentry.wait(timeout=1)
+            manager.stop()
+            left_stop_completed.set()
+        elif message == b"\x00right-first":
+            right_callback_entered.set()
+            assert release_right_callback.wait(timeout=1)
+
+    manager = SerialManager(backend=backend, config_store=store, publish=publish, retry_seconds=0.01)
+    manager.start()
+    assert left_callback_entered.wait(timeout=0.5)
+    assert right_callback_entered.wait(timeout=0.5)
+
+    allow_left_reentry.set()
+    wait_until(lambda: right_port.closed)
+    try:
+        assert not left_stop_completed.wait(timeout=0.05)
+    finally:
+        release_right_callback.set()
+        wait_until(left_stop_completed.is_set)
+        manager.stop()
+
+    assert sorted(published) == sorted([b"\x01left-first", b"\x00right-first"])
+
+
 @pytest.mark.parametrize("callback_action", ["stop", "update_mapping"])
 def test_publish_callback_can_reenter_lifecycle_during_concurrent_shutdown(
     tmp_path: Path,

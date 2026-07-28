@@ -185,34 +185,24 @@ class SerialManager:
         self,
         workers: Iterable[tuple[Hand, Retirement, SerialPort | None]],
     ) -> None:
-        detached = list(workers)
-        if not detached:
-            return
-        current_thread = threading.current_thread()
-        if any(
-            retirement.worker is not None and retirement.worker.thread is current_thread
-            for _, retirement, _ in detached
-        ):
+        for hand, retirement, port in workers:
             threading.Thread(
-                target=self._complete_retirements,
-                args=(detached,),
+                target=self._complete_retirement,
+                args=(hand, retirement, port),
                 daemon=True,
-                name="serial-retirement",
+                name=f"serial-retirement-{hand}",
             ).start()
-            return
-        self._complete_retirements(detached)
 
-    def _complete_retirements(
+    def _complete_retirement(
         self,
-        detached: list[tuple[Hand, Retirement, SerialPort | None]],
+        hand: Hand,
+        retirement: Retirement,
+        port: SerialPort | None,
     ) -> None:
-        for _, _, port in detached:
-            if port is not None:
-                self._close_port(port)
-        for _, retirement, _ in detached:
-            worker = retirement.worker
-            if worker is None:
-                continue
+        if port is not None:
+            self._close_port(port)
+        worker = retirement.worker
+        if worker is not None:
             with worker.publish_lock:
                 pass
             if worker.thread is not threading.current_thread():
@@ -220,14 +210,12 @@ class SerialManager:
         try:
             with self._lifecycle_lock:
                 with self._lock:
-                    for hand, retirement, _ in detached:
-                        if self._retirements.get(hand) is retirement:
-                            self._retirements.pop(hand)
-                    replacements = self._prepare_workers_locked(HANDS) if self._running else []
+                    if self._retirements.get(hand) is retirement:
+                        self._retirements.pop(hand)
+                    replacements = self._prepare_workers_locked((hand,)) if self._running else []
                 self._start_workers(replacements)
         finally:
-            for _, retirement, _ in detached:
-                retirement.completion.set()
+            retirement.completion.set()
 
     def _pending_retirements_locked(self, hands: Iterable[Hand]) -> list[Retirement]:
         return [
@@ -238,14 +226,10 @@ class SerialManager:
 
     @staticmethod
     def _wait_for_retirements(retirements: Iterable[Retirement]) -> None:
-        pending = list(retirements)
         current_thread = threading.current_thread()
-        if any(
-            retirement.worker is not None and retirement.worker.thread is current_thread
-            for retirement in pending
-        ):
-            return
-        for retirement in pending:
+        for retirement in retirements:
+            if retirement.worker is not None and retirement.worker.thread is current_thread:
+                continue
             retirement.completion.wait()
 
     def _run_hand(self, hand: Hand, stop: threading.Event) -> None:
