@@ -1,0 +1,327 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeftRight, Cable, ScanLine, Settings2 } from 'lucide-react'
+
+import { calibrateZero } from '../api/devices'
+import type { CalibrationResponse, DevicesResponse } from '../api/devices'
+import { gloveWebSocketUrl } from '../api/gloveSocket'
+import { PanelIconButton } from '../components/PanelIconButton'
+import { loadCalibration, saveCalibration } from '../glove/calibration'
+import type { HandCalibration } from '../glove/calibration'
+import { swapHandValues } from '../glove/handAssignment'
+import { clearInjectedTaxels, createInjectionOverlays } from '../glove/overlay'
+import type { GloveLive, Hand } from '../glove/live'
+import { DISPLAY_HANDS, useGloveStream } from '../glove/useGloveStream'
+import { AlignmentPanel } from './AlignmentPanel'
+import { CalibrationDialog } from './CalibrationDialog'
+import type { CalibrationState } from './CalibrationDialog'
+import {
+  HAPTICS_ACTIVITY_SAMPLE_MS,
+  createHapticsActivityModel,
+} from './hapticsActivity'
+import type { HapticsActivityModel } from './hapticsActivity'
+import { HapticsPanel } from './HapticsPanel'
+import { createHapticsControlModel } from './hapticsControls'
+import {
+  GLOVE_CALIBRATION_TOTAL_SECONDS,
+  shouldSendGloveCalibration,
+} from './gloveCalibration'
+import { loadCalibrationWindowPosition } from './calibrationWindow'
+import type { CalibrationWindowPosition } from './calibrationWindow'
+import type { TaxelInspect } from './hapticsInspect'
+
+const HAND_RENDER_SWAP_STORAGE_KEY = 'glove-upper-computer.hand-render-swap.v1'
+const ACTIVITY_HISTORY_LENGTH = 22
+const RESULT_DISPLAY_MS = 2_800
+
+interface GloveDashboardProps {
+  devices: DevicesResponse
+  onOpenDevices: () => void
+  calibrate?: () => Promise<CalibrationResponse>
+}
+
+interface PendingCalibration {
+  result?: CalibrationResponse
+  error?: string
+}
+
+export function GloveDashboard({
+  devices,
+  onOpenDevices,
+  calibrate = calibrateZero,
+}: GloveDashboardProps) {
+  const [gain, setGain] = useState(5)
+  const { lives, badge } = useGloveStream(gloveWebSocketUrl(window.location))
+  const [handsSwapped, setHandsSwapped] = useState(loadHandRenderSwap)
+  const [calibration, setCalibration] = useState<HandCalibration>(loadCalibration)
+  const [alignmentOpen, setAlignmentOpen] = useState(false)
+  const [alignmentPosition, setAlignmentPosition] = useState<CalibrationWindowPosition>(
+    loadCalibrationWindowPosition,
+  )
+  const [focus, setFocus] = useState<TaxelInspect | null>(null)
+  const overlaysRef = useRef<Record<Hand, GloveLive> | null>(null)
+  if (overlaysRef.current === null) overlaysRef.current = createInjectionOverlays()
+  const overlays = overlaysRef.current
+
+  const renderLives = useMemo(
+    () => handsSwapped ? swapHandValues(lives) : lives,
+    [handsSwapped, lives],
+  )
+  const renderBadge = useMemo(
+    () => handsSwapped ? { ...badge, hands: swapHandValues(badge.hands) } : badge,
+    [badge, handsSwapped],
+  )
+  const controls = useMemo(() => createHapticsControlModel(renderBadge, gain), [renderBadge, gain])
+  const [activity, setActivity] = useState<HapticsActivityModel>(
+    () => createHapticsActivityModel(renderLives),
+  )
+  const [activityHistory, setActivityHistory] = useState<Record<Hand, number[]>>({
+    left: [],
+    right: [],
+  })
+  const [calibrationState, setCalibrationState] = useState<CalibrationState>({ phase: 'idle' })
+  const pendingCalibrationRef = useRef<PendingCalibration>({})
+
+  useEffect(() => {
+    const sample = () => {
+      const next = createHapticsActivityModel(renderLives)
+      setActivity(next)
+      setActivityHistory((current) => ({
+        left: appendHistory(current.left, next.left.level),
+        right: appendHistory(current.right, next.right.level),
+      }))
+    }
+    sample()
+    const interval = window.setInterval(sample, HAPTICS_ACTIVITY_SAMPLE_MS)
+    return () => window.clearInterval(interval)
+  }, [renderLives])
+
+  useEffect(() => {
+    if (calibrationState.phase !== 'running') return undefined
+    let elapsed = 0
+    let sent = false
+    const interval = window.setInterval(() => {
+      elapsed++
+      setCalibrationState((current) => (
+        current.phase === 'running'
+          ? { ...current, remaining: Math.max(0, GLOVE_CALIBRATION_TOTAL_SECONDS - elapsed) }
+          : current
+      ))
+
+      if (shouldSendGloveCalibration(elapsed, sent)) {
+        sent = true
+        setCalibrationState((current) => (
+          current.phase === 'running' ? { ...current, sent: true } : current
+        ))
+        void calibrate().then((result) => {
+          pendingCalibrationRef.current = { result }
+          setCalibrationState((current) => (
+            current.phase === 'running' && current.remaining <= 0
+              ? { phase: 'done', hands: result.hands }
+              : current
+          ))
+        }).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : 'Calibration request failed'
+          pendingCalibrationRef.current = { error: message }
+          setCalibrationState((current) => (
+            current.phase === 'running' && current.remaining <= 0
+              ? { phase: 'error', message }
+              : current
+          ))
+        })
+      }
+
+      if (elapsed >= GLOVE_CALIBRATION_TOTAL_SECONDS) {
+        window.clearInterval(interval)
+        const pending = pendingCalibrationRef.current
+        if (pending.result) setCalibrationState({ phase: 'done', hands: pending.result.hands })
+        else if (pending.error) setCalibrationState({ phase: 'error', message: pending.error })
+      }
+    }, 1_000)
+    return () => window.clearInterval(interval)
+  }, [calibrate, calibrationState.phase])
+
+  useEffect(() => {
+    if (calibrationState.phase !== 'done' && calibrationState.phase !== 'error') return undefined
+    const timer = window.setTimeout(() => setCalibrationState({ phase: 'idle' }), RESULT_DISPLAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [calibrationState.phase])
+
+  const mutateCalibration = (mutate: (draft: HandCalibration) => void) => {
+    setCalibration((current) => {
+      const next = structuredClone(current)
+      mutate(next)
+      saveCalibration(next)
+      return next
+    })
+  }
+
+  const toggleAlignment = () => {
+    setAlignmentOpen((open) => {
+      if (open) clearInjectedTaxels(overlays)
+      return !open
+    })
+  }
+
+  const toggleHandRenderSwap = () => {
+    setHandsSwapped((current) => {
+      const next = !current
+      saveHandRenderSwap(next)
+      return next
+    })
+  }
+
+  const beginCalibration = () => {
+    pendingCalibrationRef.current = {}
+    setCalibrationState({
+      phase: 'running',
+      remaining: GLOVE_CALIBRATION_TOTAL_SECONDS,
+      sent: false,
+    })
+  }
+
+  return (
+    <main className="glove-dashboard">
+      <header className="glove-dashboard-header">
+        <div>
+          <h1>Tactile Live / 触觉实时</h1>
+          <small>{devices.ports.length} devices discovered</small>
+        </div>
+        <div className="glove-dashboard-actions">
+          <PanelIconButton icon={Cable} label="Devices / 设备" onClick={onOpenDevices} />
+          <PanelIconButton
+            icon={Settings2}
+            label="Glove Calibrate / 手套校准"
+            disabled={calibrationState.phase === 'running'}
+            onClick={() => setCalibrationState({ phase: 'confirm' })}
+          />
+          <PanelIconButton
+            icon={ScanLine}
+            label="Align / 对齐"
+            className={alignmentOpen ? 'active' : undefined}
+            aria-pressed={alignmentOpen}
+            onClick={toggleAlignment}
+          />
+          <PanelIconButton
+            icon={ArrowLeftRight}
+            label="Swap Hands / 交换左右手"
+            className={handsSwapped ? 'active' : undefined}
+            aria-pressed={handsSwapped}
+            onClick={toggleHandRenderSwap}
+          />
+        </div>
+      </header>
+
+      <section className="glove-dashboard-stage" aria-label="Live tactile rendering">
+        <HapticsPanel
+          lives={renderLives}
+          gain={gain}
+          visibleHands={DISPLAY_HANDS}
+          calibration={calibration}
+          overlays={overlays}
+          onInspect={setFocus}
+        />
+      </section>
+
+      <section className="glove-dashboard-status" aria-label="Tactile status">
+        <header>
+          <strong>Tactile Status / 触觉状态</strong>
+          <span>{controls.bandwidth}</span>
+        </header>
+        <div className="glove-dashboard-hand-statuses">
+          <HandStatus
+            hand="left"
+            rate={controls.leftRate}
+            peak={activity.left.peak}
+            history={activityHistory.left}
+          />
+          <HandStatus
+            hand="right"
+            rate={controls.rightRate}
+            peak={activity.right.peak}
+            history={activityHistory.right}
+          />
+        </div>
+        <label htmlFor="glove-dashboard-gain">Gain {gain.toFixed(1)}x</label>
+        <input
+          id="glove-dashboard-gain"
+          type="range"
+          min="1"
+          max="12"
+          step="0.5"
+          value={gain}
+          onChange={(event) => setGain(Number(event.currentTarget.value))}
+        />
+        <div
+          className="glove-dashboard-color-scale"
+          style={{ background: `linear-gradient(to right, ${controls.gradientStops.join(',')})` }}
+        >
+          <span>0</span>
+          <span>{controls.maxRawLabel}</span>
+        </div>
+      </section>
+
+      {alignmentOpen ? (
+        <AlignmentPanel
+          lives={renderLives}
+          calibration={calibration}
+          mutateCalibration={mutateCalibration}
+          focus={focus}
+          overlays={overlays}
+          position={alignmentPosition}
+          onPositionChange={setAlignmentPosition}
+        />
+      ) : null}
+
+      <CalibrationDialog
+        state={calibrationState}
+        onConfirm={beginCalibration}
+        onCancel={() => setCalibrationState({ phase: 'idle' })}
+      />
+    </main>
+  )
+}
+
+function HandStatus({
+  hand,
+  rate,
+  peak,
+  history,
+}: {
+  hand: Hand
+  rate: string
+  peak: number
+  history: readonly number[]
+}) {
+  return (
+    <article data-testid={`${hand}-status`}>
+      <span>{hand === 'left' ? 'Left' : 'Right'}</span>
+      <strong>{rate}</strong>
+      <small>Peak {peak}</small>
+      <div aria-hidden="true">
+        {history.map((level, index) => (
+          <i key={index} style={{ height: `${Math.max(8, level * 100)}%` }} />
+        ))}
+      </div>
+    </article>
+  )
+}
+
+function appendHistory(current: readonly number[], value: number): number[] {
+  return [...current, value].slice(-ACTIVITY_HISTORY_LENGTH)
+}
+
+function loadHandRenderSwap(): boolean {
+  try {
+    return window.localStorage.getItem(HAND_RENDER_SWAP_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function saveHandRenderSwap(swapped: boolean): void {
+  try {
+    window.localStorage.setItem(HAND_RENDER_SWAP_STORAGE_KEY, String(swapped))
+  } catch {
+    // Storage failure must not interrupt the live dashboard.
+  }
+}
