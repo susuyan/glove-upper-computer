@@ -125,6 +125,9 @@ describe('App', () => {
     expect(hapticsCss).toMatch(
       /@media \(max-width: 720px\)[\s\S]*?\.device-setup-panel\s*\{[^}]*max-width:\s*none/,
     )
+    expect(hapticsCss).toMatch(
+      /@media \(max-width: 720px\)[\s\S]*?\.device-setup-actions\.with-preview\s*\{[^}]*grid-template-columns:\s*1fr/,
+    )
   })
 
   it('does not render multimodal navigation', async () => {
@@ -146,6 +149,18 @@ describe('App', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Left hand'))
     expect(document.querySelector('.app-header')?.hasAttribute('inert')).toBe(true)
     expect(document.querySelector('.app-workspace')?.hasAttribute('inert')).toBe(true)
+  })
+
+  it('allows an unmapped operator to enter hardware-free preview mode', async () => {
+    vi.mocked(loadDevices).mockResolvedValue(devices(null, null))
+    render(<App />)
+    await flushPromises()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explore without hardware / 无设备预览' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Device setup / 设备设置' })).toBeNull()
+    expect(document.querySelector('.app-header')?.hasAttribute('inert')).toBe(false)
+    expect(document.querySelector('.app-workspace')?.hasAttribute('inert')).toBe(false)
   })
 
   it('traps setup focus and restores it to device settings after Done', async () => {

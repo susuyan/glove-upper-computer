@@ -162,6 +162,14 @@ describe('GloveDashboard', () => {
     expect(FakeWebSocket.instances).toHaveLength(1)
   })
 
+  it('shows camera controls that remain available without live glove data', () => {
+    render(<GloveDashboard devices={devices} onOpenDevices={vi.fn()} />)
+
+    expect(screen.getByText(
+      '滚轮/触控板缩放 · 左键旋转 · 右键平移 · 双击重置',
+    )).toBeTruthy()
+  })
+
   it('opens the device inventory through its callback', () => {
     const onOpenDevices = vi.fn()
     render(<GloveDashboard devices={devices} onOpenDevices={onOpenDevices} />)

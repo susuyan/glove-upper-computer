@@ -289,6 +289,9 @@ export function GloveDashboard({
           overlays={overlays}
           onInspect={setFocus}
         />
+        <p className="glove-camera-help">
+          滚轮/触控板缩放 · 左键旋转 · 右键平移 · 双击重置
+        </p>
       </section>
 
       <section className="glove-dashboard-status" aria-label="Tactile status">

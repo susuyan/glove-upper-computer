@@ -103,6 +103,22 @@
   touch-action: none;
 }
 
+.glove-camera-help {
+  position: absolute;
+  right: 22px;
+  bottom: 16px;
+  z-index: 3;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid rgba(37, 48, 71, 0.82);
+  border-radius: 3px;
+  background: rgba(8, 11, 18, 0.78);
+  color: rgba(238, 241, 250, 0.74);
+  font: 10px/1.4 "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
 .live-preview-fallback {
   position: absolute;
   inset: 0;
@@ -703,6 +719,14 @@
   .device-setup-actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .device-setup-actions.with-preview {
+    grid-template-columns: 1fr;
+  }
+
+  .device-setup-actions.with-preview button {
+    width: 100%;
   }
 
   .device-setup-actions button:first-child {

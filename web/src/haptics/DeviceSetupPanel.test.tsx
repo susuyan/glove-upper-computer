@@ -92,6 +92,16 @@ afterEach(() => {
 })
 
 describe('DeviceSetupPanel', () => {
+  it('does not offer hardware-free preview while an unsaved mapping draft exists', () => {
+    render(<DeviceSetupPanel devices={response()} onDevicesChange={vi.fn()} onDone={vi.fn()} />)
+
+    expect(screen.getByRole('button', { name: 'Explore without hardware / 无设备预览' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Left hand'), { target: { value: 'COM7' } })
+    expect(screen.queryByRole('button', { name: 'Explore without hardware / 无设备预览' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Left hand'), { target: { value: '' } })
+    expect(screen.getByRole('button', { name: 'Explore without hardware / 无设备预览' })).toBeTruthy()
+  })
+
   it('offers Not connected and every enumerated port in both selectors', () => {
     render(<DeviceSetupPanel devices={response()} onDevicesChange={vi.fn()} onDone={vi.fn()} />)
 

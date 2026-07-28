@@ -67,6 +67,11 @@ export function DeviceSetupPanel({
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { badge, socketState } = useGloveStream(gloveWebSocketUrl(window.location))
+  const canExploreWithoutHardware = devices.mapping.left === null
+    && devices.mapping.right === null
+    && draft.left === null
+    && draft.right === null
+    && !hasSaved
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -224,10 +229,15 @@ export function DeviceSetupPanel({
         {message ? <p className="device-setup-message" role="status">{message}</p> : null}
         {error ? <p className="device-setup-error" role="alert">{error}</p> : null}
 
-        <footer className="device-setup-actions">
+        <footer className={`device-setup-actions${canExploreWithoutHardware ? ' with-preview' : ''}`}>
           <button type="button" disabled={saving} onClick={() => void connectAndTest()}>
             {saving ? 'Connecting…' : 'Connect and test'}
           </button>
+          {canExploreWithoutHardware ? (
+            <button type="button" disabled={saving} onClick={onDone}>
+              Explore without hardware / 无设备预览
+            </button>
+          ) : null}
           <button type="button" disabled={!hasSaved || saving} onClick={finish}>Done</button>
         </footer>
     </dialog>
