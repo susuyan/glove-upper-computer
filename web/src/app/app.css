@@ -189,7 +189,6 @@ input:focus-visible,
   padding: 5px 10px;
 }
 
-.device-setup-backdrop,
 [role="dialog"][aria-labelledby="glove-calibration-title"] {
   position: fixed;
   z-index: 80;
@@ -200,11 +199,16 @@ input:focus-visible,
   background: rgba(4, 6, 10, 0.82);
 }
 
+dialog.device-setup-panel::backdrop {
+  background: rgba(4, 6, 10, 0.82);
+}
+
 .device-setup-panel,
 .glove-calibration-card {
   border: 1px solid var(--trace);
   border-radius: 6px;
   background: var(--instrument);
+  color: #eef1fa;
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.58);
 }
 
@@ -218,13 +222,17 @@ input:focus-visible,
   }
 
   .app-header {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 10px;
     padding: 0 12px;
   }
 
   .app-header h1 {
-    display: none;
+    overflow: hidden;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-align: center;
+    text-overflow: ellipsis;
   }
 
   .app-brands {
@@ -232,7 +240,7 @@ input:focus-visible,
   }
 
   .app-brands img {
-    max-width: 86px;
+    max-width: 72px;
     height: 18px;
   }
 
@@ -240,7 +248,6 @@ input:focus-visible,
     height: 15px;
   }
 
-  .device-setup-backdrop,
   [role="dialog"][aria-labelledby="glove-calibration-title"] {
     align-items: end;
     padding: 0;

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 
 import { saveDeviceMapping } from '../api/devices'
 import type {
@@ -29,6 +30,8 @@ const STATE_LABELS: Record<HandRuntimeState['state'], string> = {
 }
 
 export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSetupPanelProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const leftSelectRef = useRef<HTMLSelectElement>(null)
   const [draft, setDraft] = useState<Record<Hand, string>>({
     left: devices.mapping.left?.path ?? '',
     right: devices.mapping.right?.path ?? '',
@@ -37,6 +40,21 @@ export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSet
   const [hasSaved, setHasSaved] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal()
+    } else {
+      dialog.setAttribute('open', '')
+    }
+    leftSelectRef.current?.focus()
+    return () => {
+      if (typeof dialog.close === 'function' && dialog.open) dialog.close()
+      else dialog.removeAttribute('open')
+    }
+  }, [])
 
   const portForPath = (path: string): PortIdentity | null => (
     devices.ports.find((port) => port.path === path) ?? null
@@ -75,14 +93,33 @@ export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSet
     if (hasSaved) onDone()
   }
 
+  const trapFocus = (event: KeyboardEvent<HTMLDialogElement>) => {
+    if (event.key !== 'Tab') return
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), select:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+    ))
+    if (focusable.length === 0) return
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
   return (
-    <div className="device-setup-backdrop" role="presentation">
-      <section
-        className="device-setup-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="device-setup-title"
-      >
+    <dialog
+      ref={dialogRef}
+      className="device-setup-panel"
+      aria-labelledby="device-setup-title"
+      onCancel={(event) => event.preventDefault()}
+      onKeyDown={trapFocus}
+    >
         <header className="device-setup-header">
           <div>
             <span>Hardware routing</span>
@@ -108,6 +145,7 @@ export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSet
                   </span>
                 </div>
                 <select
+                  ref={hand === 'left' ? leftSelectRef : undefined}
                   id={`device-${hand}`}
                   value={draft[hand]}
                   disabled={saving}
@@ -149,8 +187,7 @@ export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSet
           </button>
           <button type="button" disabled={!hasSaved || saving} onClick={finish}>Done</button>
         </footer>
-      </section>
-    </div>
+    </dialog>
   )
 }
 

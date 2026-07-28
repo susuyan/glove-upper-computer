@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Settings2 } from 'lucide-react'
 
 import { loadDevices } from '../api/devices'
@@ -14,30 +14,66 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [setupOpen, setSetupOpen] = useState(false)
   const mountedRef = useRef(false)
-  const requestRef = useRef(0)
+  const lifecycleRef = useRef(0)
+  const mutationRef = useRef(0)
+  const inFlightRef = useRef<symbol | null>(null)
+  const pendingRefreshRef = useRef(false)
   const autoOpenedRef = useRef(false)
+  const settingsButtonRef = useRef<HTMLButtonElement>(null)
+  const setupWasOpenRef = useRef(false)
 
-  const refreshDevices = useCallback(async () => {
-    const request = ++requestRef.current
-    try {
-      const next = await loadDevices()
-      if (!mountedRef.current || request !== requestRef.current) return
+  const refreshDevices = useCallback(function refreshDevices() {
+    if (!mountedRef.current) return
+    if (inFlightRef.current !== null) {
+      pendingRefreshRef.current = true
+      return
+    }
+
+    const token = Symbol('device-refresh')
+    const lifecycle = lifecycleRef.current
+    const mutation = mutationRef.current
+    inFlightRef.current = token
+    void loadDevices().then((next) => {
+      if (!isCurrentRequest(token, lifecycle, mutation)) return
       setDevices(next)
       setLoadError(null)
-    } catch (error) {
-      if (!mountedRef.current || request !== requestRef.current) return
+    }).catch((error: unknown) => {
+      if (!isCurrentRequest(token, lifecycle, mutation)) return
       setLoadError(error instanceof Error ? error.message : 'Failed to load devices')
+    }).finally(() => {
+      if (inFlightRef.current !== token) return
+      inFlightRef.current = null
+      if (!mountedRef.current || !pendingRefreshRef.current) return
+      pendingRefreshRef.current = false
+      refreshDevices()
+    })
+
+    function isCurrentRequest(request: symbol, requestLifecycle: number, requestMutation: number) {
+      return mountedRef.current
+        && inFlightRef.current === request
+        && lifecycleRef.current === requestLifecycle
+        && mutationRef.current === requestMutation
     }
+  }, [])
+
+  const acceptDeviceMutation = useCallback((next: DevicesResponse) => {
+    mutationRef.current++
+    if (inFlightRef.current !== null) pendingRefreshRef.current = true
+    setDevices(next)
+    setLoadError(null)
   }, [])
 
   useEffect(() => {
     mountedRef.current = true
+    lifecycleRef.current++
     void refreshDevices()
     const interval = window.setInterval(() => void refreshDevices(), DEVICE_POLL_MS)
     const refreshOnFocus = () => void refreshDevices()
     window.addEventListener('focus', refreshOnFocus)
     return () => {
       mountedRef.current = false
+      lifecycleRef.current++
+      pendingRefreshRef.current = false
       window.clearInterval(interval)
       window.removeEventListener('focus', refreshOnFocus)
     }
@@ -51,9 +87,14 @@ export default function App() {
     }
   }, [devices])
 
+  useLayoutEffect(() => {
+    if (setupWasOpenRef.current && !setupOpen) settingsButtonRef.current?.focus()
+    setupWasOpenRef.current = setupOpen
+  }, [setupOpen])
+
   return (
     <div className="app-shell">
-      <header className="app-header">
+      <header className="app-header" inert={setupOpen}>
         <div className="app-brands" aria-label="Product brands">
           <img src="/brand/huawei-ke-logo-white.png" alt="华威科" />
           <span aria-hidden="true" />
@@ -61,13 +102,14 @@ export default function App() {
         </div>
         <h1>触觉手套上位机</h1>
         <PanelIconButton
+          ref={settingsButtonRef}
           icon={Settings2}
           label="Device settings / 设备设置"
           onClick={() => setSetupOpen(true)}
         />
       </header>
 
-      <div className="app-workspace">
+      <div className="app-workspace" inert={setupOpen}>
         {devices ? (
           <GloveDashboard devices={devices} onOpenDevices={() => setSetupOpen(true)} />
         ) : loadError ? (
@@ -78,7 +120,7 @@ export default function App() {
       </div>
 
       {devices && loadError ? (
-        <div className="app-offline-banner" role="alert">
+        <div className="app-offline-banner" role="alert" inert={setupOpen}>
           <span>Service offline · showing last device state</span>
           <button type="button" onClick={() => void refreshDevices()}>Retry</button>
         </div>
@@ -87,10 +129,7 @@ export default function App() {
       {devices && setupOpen ? (
         <DeviceSetupPanel
           devices={devices}
-          onDevicesChange={(next) => {
-            setDevices(next)
-            setLoadError(null)
-          }}
+          onDevicesChange={acceptDeviceMutation}
           onDone={() => setSetupOpen(false)}
         />
       ) : null}
