@@ -7,8 +7,8 @@ const badge: GloveBadge = {
   connected: true,
   kibps: 122.4,
   hands: {
-    left: { online: true, cycleHz: 141, crcErrors: 0 },
-    right: { online: false, cycleHz: 0, crcErrors: 0 },
+    left: { online: true, cycleHz: 141, crcErrors: 0, crcDelta: 0 },
+    right: { online: false, cycleHz: 0, crcErrors: 0, crcDelta: 0 },
   },
 }
 

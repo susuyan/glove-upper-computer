@@ -24,6 +24,7 @@ export interface HandBadge {
   online: boolean
   cycleHz: number
   crcErrors: number
+  crcDelta: number
 }
 
 export interface GloveBadge {

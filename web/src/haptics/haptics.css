@@ -162,6 +162,19 @@
   font: 10px/1.5 "SFMono-Regular", Consolas, monospace;
 }
 
+.diagnostic-state {
+  display: block;
+  margin: 3px 0 1px;
+  color: var(--alert);
+  font: 600 11px/1.35 "SFMono-Regular", Consolas, monospace;
+  text-transform: uppercase;
+}
+
+.diagnostic-state.online,
+.diagnostic-state.partial-online {
+  color: var(--touch);
+}
+
 .glove-dashboard-hand-statuses {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -189,7 +202,7 @@
 
 .glove-dashboard-hand-statuses small {
   color: rgba(238, 241, 250, 0.68);
-  font: 9px/1.2 "SFMono-Regular", Consolas, monospace;
+  font: 10px/1.35 "SFMono-Regular", Consolas, monospace;
 }
 
 .glove-dashboard-hand-statuses article > div {
@@ -242,6 +255,9 @@
 }
 
 .glove-alignment-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 10px 14px;
   border-bottom: 1px solid var(--trace);
   color: rgba(238, 241, 250, 0.72);
@@ -250,6 +266,11 @@
   cursor: move;
   touch-action: none;
   user-select: none;
+}
+
+.glove-alignment-drag-handle button {
+  padding: 5px 9px;
+  cursor: pointer;
 }
 
 .glove-alignment-controls {
@@ -550,6 +571,18 @@
   margin: 0;
   color: rgba(238, 241, 250, 0.68);
   font-size: 12px;
+}
+
+.device-stream-state,
+.device-stream-diagnostic,
+.device-runtime-error {
+  margin: 8px 0 0;
+  color: rgba(238, 241, 250, 0.78);
+  font: 11px/1.45 "SFMono-Regular", Consolas, monospace;
+}
+
+.device-runtime-error {
+  color: var(--alert);
 }
 
 .device-touch-hint::before {

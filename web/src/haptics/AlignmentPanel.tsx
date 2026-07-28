@@ -28,6 +28,8 @@ interface AlignmentPanelProps {
   overlays: Record<Hand, GloveLive>
   position: CalibrationWindowPosition
   onPositionChange: (position: CalibrationWindowPosition) => void
+  onClose: () => void
+  returnFocusTo?: HTMLElement | null
 }
 
 export function AlignmentPanel({
@@ -38,15 +40,29 @@ export function AlignmentPanel({
   overlays,
   position,
   onPositionChange,
+  onClose,
+  returnFocusTo,
 }: AlignmentPanelProps) {
   const positionRef = useRef(position)
   positionRef.current = position
   const cleanupDragRef = useRef<(() => void) | null>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const openerRef = useRef<HTMLElement | null>(
+    returnFocusTo
+      ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null),
+  )
 
-  useEffect(() => () => cleanupDragRef.current?.(), [])
+  useEffect(() => {
+    closeRef.current?.focus()
+    return () => {
+      cleanupDragRef.current?.()
+      if (openerRef.current?.isConnected) openerRef.current.focus()
+    }
+  }, [])
 
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
+    if (event.target instanceof HTMLElement && event.target.closest('button')) return
     event.preventDefault()
     cleanupDragRef.current?.()
     const startPosition = positionRef.current
@@ -88,13 +104,22 @@ export function AlignmentPanel({
       className="glove-alignment-panel"
       style={{ transform: `translate(${position.x}px, ${position.y}px)` }}
       aria-label="Alignment controls"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+        }
+      }}
     >
       <div
         className="glove-alignment-drag-handle"
         aria-label="Move alignment window"
         onPointerDown={startDrag}
       >
-        Align / 对齐
+        <span>Align / 对齐</span>
+        <button ref={closeRef} type="button" onClick={onClose} aria-label="Close alignment">
+          Close
+        </button>
       </div>
       <div className="glove-alignment-controls">
         {DISPLAY_HANDS.map((hand) => (

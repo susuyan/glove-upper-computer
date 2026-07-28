@@ -216,16 +216,25 @@ export function HapticsPanel({
     let rebuildBindings: (() => void) | null = null
     let disposed = false
     const disposables: Array<THREE.BufferGeometry | THREE.Material | THREE.Texture> = []
+    const debugWindow = window as unknown as Record<string, unknown>
+    let debugHandle: Record<string, unknown> | null = null
 
     const loader = new GLTFLoader()
     loader.load(HAND_MODEL_URL, (gltf) => {
-      if (disposed) return
+      if (disposed) {
+        disposeObject3DResources(gltf.scene)
+        return
+      }
       let srcMesh: THREE.Mesh | null = null
       gltf.scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) srcMesh = obj
       })
-      if (!srcMesh) return
+      if (!srcMesh) {
+        disposeObject3DResources(gltf.scene)
+        return
+      }
       const sourceGeo = (srcMesh as THREE.Mesh).geometry as THREE.BufferGeometry
+      disposeObject3DResources(gltf.scene, new Set([sourceGeo]))
       const samplingMaterial = new THREE.MeshBasicMaterial()
 
       // The asset's palmar view is the left hand. Sample once on the source
@@ -388,11 +397,12 @@ export function HapticsPanel({
       rebuildBindings()
 
       // debug handle for tuning the sensor layout from the console
-      ;(window as unknown as Record<string, unknown>).__haptics = {
+      debugHandle = {
         scene, camera, controls, group, sensorsByHand, bbox, THREE,
         dotsPerHand: dots.length,
         poseStorageKey: poseStorageKey(visibleHandsKey),
       }
+      debugWindow.__haptics = debugHandle
       console.info(`[haptics] ${dots.length} tactile dots per hand`)
     })
 
@@ -676,6 +686,7 @@ export function HapticsPanel({
       for (const resource of disposables) resource.dispose()
       renderer.dispose()
       container.removeChild(renderer.domElement)
+      if (debugHandle && debugWindow.__haptics === debugHandle) delete debugWindow.__haptics
       onInspectRef.current?.(null)
     }
   }, [visibleHandsKey])
@@ -691,6 +702,29 @@ export function HapticsPanel({
       <div ref={tooltipRef} className="haptics-tooltip" hidden />
     </div>
   )
+}
+
+export function disposeObject3DResources(
+  root: THREE.Object3D,
+  preservedGeometries: ReadonlySet<THREE.BufferGeometry> = new Set(),
+): void {
+  const geometries = new Set<THREE.BufferGeometry>()
+  const materials = new Set<THREE.Material>()
+  const textures = new Set<THREE.Texture>()
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return
+    if (!preservedGeometries.has(object.geometry)) geometries.add(object.geometry)
+    const objectMaterials = Array.isArray(object.material) ? object.material : [object.material]
+    for (const material of objectMaterials) {
+      materials.add(material)
+      for (const value of Object.values(material)) {
+        if (value instanceof THREE.Texture) textures.add(value)
+      }
+    }
+  })
+  for (const texture of textures) texture.dispose()
+  for (const material of materials) material.dispose()
+  for (const geometry of geometries) geometry.dispose()
 }
 
 function heatPatchScale(heat: number): number {

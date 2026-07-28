@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+
 import type { CalibrationResponse } from '../api/devices'
 import { DISPLAY_HANDS } from '../glove/live'
 import type { CalibrationHandResult } from '../api/devices'
@@ -21,18 +23,7 @@ export function CalibrationDialog({ state, onConfirm, onCancel }: CalibrationDia
   if (state.phase === 'idle') return null
 
   if (state.phase === 'confirm') {
-    return (
-      <div role="dialog" aria-modal="true" aria-labelledby="glove-calibration-title">
-        <div className="glove-calibration-card">
-          <strong id="glove-calibration-title">Operation Start Confirmation</strong>
-          <p>{GLOVE_CALIBRATION_CONFIRM_MESSAGE}</p>
-          <div className="glove-calibration-actions">
-            <button type="button" onClick={onCancel}>Cancel</button>
-            <button type="button" onClick={onConfirm}>Confirm</button>
-          </div>
-        </div>
-      </div>
-    )
+    return <CalibrationConfirmation onConfirm={onConfirm} onCancel={onCancel} />
   }
 
   return (
@@ -57,6 +48,57 @@ export function CalibrationDialog({ state, onConfirm, onCancel }: CalibrationDia
         </>
       )}
     </div>
+  )
+}
+
+function CalibrationConfirmation({ onConfirm, onCancel }: Pick<CalibrationDialogProps, 'onConfirm' | 'onCancel'>) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const openerRef = useRef<HTMLElement | null>(
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  )
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal()
+    } else {
+      dialog.setAttribute('open', '')
+    }
+    cancelRef.current?.focus()
+    return () => {
+      if (typeof dialog.close === 'function' && dialog.open) dialog.close()
+      else dialog.removeAttribute('open')
+      if (openerRef.current?.isConnected) openerRef.current.focus()
+    }
+  }, [])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="glove-calibration-dialog"
+      aria-labelledby="glove-calibration-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        onCancel()
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onCancel()
+        }
+      }}
+    >
+      <div className="glove-calibration-card">
+        <strong id="glove-calibration-title">Operation Start Confirmation</strong>
+        <p>{GLOVE_CALIBRATION_CONFIRM_MESSAGE}</p>
+        <div className="glove-calibration-actions">
+          <button ref={cancelRef} type="button" onClick={onCancel}>Cancel</button>
+          <button type="button" onClick={onConfirm}>Confirm</button>
+        </div>
+      </div>
+    </dialog>
   )
 }
 

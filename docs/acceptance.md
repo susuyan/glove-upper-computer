@@ -56,3 +56,11 @@ No tactile glove or CH340 glove adapter was attached. The serial enumeration ret
 ## Remaining acceptance work
 
 Before a hardware release, repeat the physical-host matrix on each supported operating system with two real gloves. Record stable device identities, both cycle rates, the ten-minute CRC delta, independent unplug/reconnect behavior, mapping after restart, per-hand calibration results, access from a second LAN device, and a 30-minute memory/responsiveness observation. Replace each `Not run` row only with evidence from the environment actually exercised.
+
+## Post-review hardening addendum
+
+The final review hardening pass adds browser-origin and optional Host allowlist enforcement, collision-safe serial identity resolution, disconnected-selector preservation, explicit stream diagnostics, mobile alignment close/focus behavior, and keyboard-accessible calibration matrices. The automated evidence and production probes for this addendum are recorded in `.superpowers/sdd/task-11-report.md`.
+
+The environment limits above remain unchanged: no real glove/CH340 hardware, Linux host, Windows/PowerShell runtime, remote LAN peer, interactive browser walkthrough, or 30-minute hardware session was available. Security probes validate the HTTP/WebSocket policy locally; they do not turn the unauthenticated trusted-LAN service into an internet-facing service.
+
+Fresh post-review evidence: the backend suite passed 51 tests, the Web suite passed 160 tests across 29 files, and the production build completed with the known non-fatal chunk-size warning. A live Vite proxy check passed for health, mapping mutation, and WebSocket upgrade; production probes passed the documented Origin and optional Host policies. Source/bundle exclusion scans, extracted-asset hashes, shell syntax, diff whitespace, and listener cleanup also passed.

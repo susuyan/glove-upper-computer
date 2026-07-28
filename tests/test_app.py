@@ -209,12 +209,19 @@ def test_mapping_and_calibration_contract(fake_manager: FakeSerialManager) -> No
             "left": {"path": "COM7", "description": "CH340"},
             "right": {"path": "COM8", "description": "CH340"},
         }
-        response = client.put("/api/devices/mapping", json=mapping)
+        response = client.put(
+            "/api/devices/mapping",
+            json=mapping,
+            headers={"origin": "http://testserver"},
+        )
         assert response.status_code == 200
         assert fake_manager.mapping.left is not None
         assert fake_manager.mapping.left.path == "COM7"
 
-        calibration = client.post("/api/calibration/zero")
+        calibration = client.post(
+            "/api/calibration/zero",
+            headers={"origin": "http://testserver"},
+        )
         assert calibration.status_code == 207
         assert calibration.json() == {
             "ok": False,
@@ -242,7 +249,10 @@ def test_calibration_status_reflects_mapped_hand_results(
     fake_manager.calibration_results = results
 
     with TestClient(create_app(serial_manager=fake_manager)) as client:
-        response = client.post("/api/calibration/zero")
+        response = client.post(
+            "/api/calibration/zero",
+            headers={"origin": "http://testserver"},
+        )
 
     assert response.status_code == expected_status
     assert response.json() == {"ok": expected_ok, "hands": results}
@@ -253,6 +263,121 @@ def test_websocket_forwards_exact_binary_payload(fake_manager: FakeSerialManager
         with client.websocket_connect("/ws/gloves") as websocket:
             fake_manager.publish(b"\x01abc")
             assert websocket.receive_bytes() == b"\x01abc"
+
+
+@pytest.mark.parametrize("path", ["/api/devices/mapping", "/api/calibration/zero"])
+def test_mutating_api_rejects_cross_origin_browser_requests(
+    fake_manager: FakeSerialManager,
+    path: str,
+) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        if path.endswith("mapping"):
+            response = client.put(
+                path,
+                json={"left": None, "right": None},
+                headers={"origin": "https://attacker.example"},
+            )
+        else:
+            response = client.post(
+                path,
+                headers={"origin": "https://attacker.example"},
+            )
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Origin is not allowed"}
+
+
+def test_mutating_api_allows_non_browser_client_without_origin(
+    fake_manager: FakeSerialManager,
+) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        response = client.put(
+            "/api/devices/mapping",
+            json={"left": None, "right": None},
+        )
+
+    assert response.status_code == 200
+
+
+def test_explicit_allowed_origin_is_accepted(
+    fake_manager: FakeSerialManager,
+) -> None:
+    app = create_app(
+        serial_manager=fake_manager,
+        allowed_origins={"https://gloves.example.test"},
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/calibration/zero",
+            headers={"origin": "https://gloves.example.test"},
+        )
+
+    assert response.status_code == 207
+
+
+def test_allowed_origins_are_loaded_from_trimmed_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        "GLOVE_ALLOWED_ORIGINS",
+        " https://gloves.example.test/ ,http://192.0.2.8:18780 ",
+    )
+
+    assert app_module.configured_allowed_origins() == {
+        "https://gloves.example.test",
+        "http://192.0.2.8:18780",
+    }
+
+
+def test_control_header_allows_vite_proxy_without_enabling_simple_csrf(
+    fake_manager: FakeSerialManager,
+) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        response = client.put(
+            "/api/devices/mapping",
+            json={"left": None, "right": None},
+            headers={
+                "origin": "http://localhost:5173",
+                "x-glove-control": "1",
+            },
+        )
+
+    assert response.status_code == 200
+
+
+def test_explicit_allowed_hosts_blocks_dns_rebinding_host(
+    fake_manager: FakeSerialManager,
+) -> None:
+    app = create_app(serial_manager=fake_manager, allowed_hosts={"glove-host.local"})
+    with TestClient(app, base_url="http://glove-host.local") as client:
+        assert client.get("/api/health").status_code == 200
+        blocked = client.get(
+            "/api/health",
+            headers={"host": "attacker-controlled.example"},
+        )
+
+    assert blocked.status_code == 400
+
+
+def test_websocket_rejects_cross_origin_browser(fake_manager: FakeSerialManager) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        with pytest.raises(Exception):
+            with client.websocket_connect(
+                "/ws/gloves",
+                headers={"origin": "https://attacker.example"},
+            ):
+                pass
+
+
+def test_websocket_accepts_vite_rewritten_target_origin(
+    fake_manager: FakeSerialManager,
+) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        with client.websocket_connect(
+            "/ws/gloves",
+            headers={"origin": "ws://testserver"},
+        ):
+            pass
 
 
 async def test_idle_websocket_disconnect_removes_subscriber(

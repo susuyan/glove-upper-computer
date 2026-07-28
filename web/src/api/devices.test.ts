@@ -72,7 +72,7 @@ describe('device API', () => {
     await expect(saveDeviceMapping(mapping, fetcher)).resolves.toEqual(deviceResponse)
     expect(fetcher).toHaveBeenCalledWith('/api/devices/mapping', {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-glove-control': '1' },
       body: JSON.stringify(mapping),
     })
   })
@@ -101,7 +101,10 @@ describe('device API', () => {
     const fetcher = vi.fn().mockResolvedValue(jsonResponse(response, status))
 
     await expect(calibrateZero(fetcher)).resolves.toEqual(response)
-    expect(fetcher).toHaveBeenCalledWith('/api/calibration/zero', { method: 'POST' })
+    expect(fetcher).toHaveBeenCalledWith('/api/calibration/zero', {
+      method: 'POST',
+      headers: { 'x-glove-control': '1' },
+    })
   })
 
   it('rejects a calibration response when no hand succeeds', async () => {

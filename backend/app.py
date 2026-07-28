@@ -3,10 +3,12 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config_store import ConfigStore
 from .fanout import BinaryFanout
@@ -25,11 +27,56 @@ def default_config_path() -> Path:
     return root / "config.json"
 
 
+def configured_allowed_origins() -> set[str]:
+    return {
+        origin.strip().rstrip("/")
+        for origin in os.environ.get("GLOVE_ALLOWED_ORIGINS", "").split(",")
+        if origin.strip()
+    }
+
+
+def configured_allowed_hosts() -> set[str]:
+    return {
+        host.strip()
+        for host in os.environ.get("GLOVE_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+
+
+def _request_origin(scheme: str, host: str) -> str:
+    browser_scheme = "https" if scheme in {"https", "wss"} else "http"
+    return f"{browser_scheme}://{host}".rstrip("/")
+
+
+def _origin_allowed(origin: str | None, expected: str, extras: set[str]) -> bool:
+    if origin is None:
+        return True
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    if (
+        parsed.scheme not in {"http", "https", "ws", "wss"}
+        or not parsed.netloc
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return False
+    browser_scheme = {"ws": "http", "wss": "https"}.get(parsed.scheme, parsed.scheme)
+    normalized = f"{browser_scheme}://{parsed.netloc}".rstrip("/")
+    return normalized == expected or normalized in extras
+
+
 def create_app(
     *,
     web_dist: Path | None = None,
     config_path: Path | None = None,
     serial_manager: SerialManager | None = None,
+    allowed_origins: set[str] | None = None,
+    allowed_hosts: set[str] | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -53,7 +100,19 @@ def create_app(
             manager.stop()
 
     app = FastAPI(title="Glove Upper Computer", version="0.1.0", lifespan=lifespan)
+    host_allowlist = configured_allowed_hosts() if allowed_hosts is None else allowed_hosts
+    if host_allowlist and "*" not in host_allowlist:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(host_allowlist))
     resolved_web_dist = web_dist or Path(__file__).resolve().parents[1] / "web" / "dist"
+    origin_allowlist = configured_allowed_origins() if allowed_origins is None else allowed_origins
+
+    def require_control_origin(request: Request) -> None:
+        expected = _request_origin(request.url.scheme, request.headers.get("host", ""))
+        has_control_header = request.headers.get("x-glove-control") == "1"
+        if not has_control_header and not _origin_allowed(
+            request.headers.get("origin"), expected, origin_allowlist
+        ):
+            raise HTTPException(status_code=403, detail="Origin is not allowed")
 
     @app.get("/api/health")
     def health() -> dict[str, object]:
@@ -64,12 +123,14 @@ def create_app(
         return app.state.serial_manager.devices()
 
     @app.put("/api/devices/mapping", response_model=DevicesResponse)
-    def update_mapping(mapping: DeviceMapping) -> DevicesResponse:
+    def update_mapping(mapping: DeviceMapping, request: Request) -> DevicesResponse:
+        require_control_origin(request)
         app.state.serial_manager.update_mapping(mapping)
         return app.state.serial_manager.devices()
 
     @app.post("/api/calibration/zero")
-    def calibrate_zero() -> JSONResponse:
+    def calibrate_zero(request: Request) -> JSONResponse:
+        require_control_origin(request)
         hands = app.state.serial_manager.calibrate_zero()
         succeeded = sum(result.get("ok") is True for result in hands.values())
         if hands and succeeded == len(hands):
@@ -85,6 +146,10 @@ def create_app(
 
     @app.websocket("/ws/gloves")
     async def gloves(websocket: WebSocket) -> None:
+        expected = _request_origin(websocket.url.scheme, websocket.headers.get("host", ""))
+        if not _origin_allowed(websocket.headers.get("origin"), expected, origin_allowlist):
+            await websocket.close(code=1008, reason="Origin is not allowed")
+            return
         async with app.state.fanout.subscribe() as queue:
             await websocket.accept()
 

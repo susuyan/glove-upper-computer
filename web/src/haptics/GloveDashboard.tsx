@@ -19,6 +19,8 @@ import {
   createHapticsActivityModel,
 } from './hapticsActivity'
 import type { HapticsActivityModel } from './hapticsActivity'
+import { createHapticsDiagnostics } from './hapticsDiagnostics'
+import type { HandDiagnostic } from './hapticsDiagnostics'
 import { HapticsPanel } from './HapticsPanel'
 import { createHapticsControlModel } from './hapticsControls'
 import {
@@ -37,6 +39,7 @@ interface GloveDashboardProps {
   devices: DevicesResponse
   onOpenDevices: (opener?: HTMLElement) => void
   calibrate?: () => Promise<CalibrationResponse>
+  serviceOnline?: boolean
 }
 
 interface ActiveCalibrationRun {
@@ -54,9 +57,10 @@ export function GloveDashboard({
   devices,
   onOpenDevices,
   calibrate = calibrateZero,
+  serviceOnline = true,
 }: GloveDashboardProps) {
   const [gain, setGain] = useState(5)
-  const { lives, badge } = useGloveStream(gloveWebSocketUrl(window.location))
+  const { lives, badge, socketState } = useGloveStream(gloveWebSocketUrl(window.location))
   const [handsSwapped, setHandsSwapped] = useState(loadHandRenderSwap)
   const [calibration, setCalibration] = useState<HandCalibration>(loadCalibration)
   const [alignmentOpen, setAlignmentOpen] = useState(false)
@@ -76,6 +80,16 @@ export function GloveDashboard({
     () => handsSwapped ? { ...badge, hands: swapHandValues(badge.hands) } : badge,
     [badge, handsSwapped],
   )
+  const diagnosticDevices = useMemo(
+    () => handsSwapped
+      ? {
+          ...devices,
+          mapping: swapHandValues(devices.mapping),
+          hands: swapHandValues(devices.hands),
+        }
+      : devices,
+    [devices, handsSwapped],
+  )
   const controls = useMemo(() => createHapticsControlModel(renderBadge, gain), [renderBadge, gain])
   const [activity, setActivity] = useState<HapticsActivityModel>(
     () => createHapticsActivityModel(renderLives),
@@ -85,9 +99,20 @@ export function GloveDashboard({
     right: [],
   })
   const [calibrationState, setCalibrationState] = useState<CalibrationState>({ phase: 'idle' })
+  const diagnostics = useMemo(
+    () => createHapticsDiagnostics(
+      diagnosticDevices,
+      renderBadge,
+      socketState,
+      activity,
+      serviceOnline,
+    ),
+    [activity, diagnosticDevices, renderBadge, serviceOnline, socketState],
+  )
   const calibrationRunCounterRef = useRef(0)
   const activeCalibrationRunRef = useRef<ActiveCalibrationRun | null>(null)
   const pendingCalibrationRef = useRef<PendingCalibration | null>(null)
+  const alignmentOpenerRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     const sample = () => {
@@ -174,11 +199,17 @@ export function GloveDashboard({
     })
   }
 
-  const toggleAlignment = () => {
+  const toggleAlignment = (opener?: HTMLElement) => {
+    if (opener?.isConnected) alignmentOpenerRef.current = opener
     setAlignmentOpen((open) => {
       if (open) clearInjectedTaxels(overlays)
       return !open
     })
+  }
+
+  const closeAlignment = () => {
+    clearInjectedTaxels(overlays)
+    setAlignmentOpen(false)
   }
 
   const toggleHandRenderSwap = () => {
@@ -236,7 +267,7 @@ export function GloveDashboard({
             label="Align / 对齐"
             className={alignmentOpen ? 'active' : undefined}
             aria-pressed={alignmentOpen}
-            onClick={toggleAlignment}
+            onClick={(event) => toggleAlignment(event.currentTarget)}
           />
           <PanelIconButton
             icon={ArrowLeftRight}
@@ -262,19 +293,20 @@ export function GloveDashboard({
       <section className="glove-dashboard-status" aria-label="Tactile status">
         <header>
           <strong>Tactile Status / 触觉状态</strong>
-          <span>{controls.bandwidth}</span>
+          <b className={`diagnostic-state ${diagnostics.overallState.replaceAll(' ', '-')}`}>
+            {diagnostics.overallState}
+          </b>
+          <span>WS {socketState} · {controls.bandwidth}</span>
         </header>
         <div className="glove-dashboard-hand-statuses">
           <HandStatus
             hand="left"
-            rate={controls.leftRate}
-            peak={activity.left.peak}
+            diagnostic={diagnostics.hands.left}
             history={activityHistory.left}
           />
           <HandStatus
             hand="right"
-            rate={controls.rightRate}
-            peak={activity.right.peak}
+            diagnostic={diagnostics.hands.right}
             history={activityHistory.right}
           />
         </div>
@@ -306,6 +338,8 @@ export function GloveDashboard({
           overlays={overlays}
           position={alignmentPosition}
           onPositionChange={setAlignmentPosition}
+          onClose={closeAlignment}
+          returnFocusTo={alignmentOpenerRef.current}
         />
       ) : null}
 
@@ -320,20 +354,24 @@ export function GloveDashboard({
 
 function HandStatus({
   hand,
-  rate,
-  peak,
+  diagnostic,
   history,
 }: {
   hand: Hand
-  rate: string
-  peak: number
+  diagnostic: HandDiagnostic
   history: readonly number[]
 }) {
   return (
     <article data-testid={`${hand}-status`}>
       <span>{hand === 'left' ? 'Left' : 'Right'}</span>
-      <strong>{rate}</strong>
-      <small>Peak {peak}</small>
+      <strong>{diagnostic.state} · {diagnostic.validCycleHz} Hz</strong>
+      <small>
+        {formatBytes(diagnostic.bytesPerSecond)} · CRC +{diagnostic.crcDelta} ({diagnostic.crcErrors})
+        {' · '}Peak {diagnostic.peak}
+        {diagnostic.activeZones.length > 0
+          ? ` · Zones ${diagnostic.activeZones.map((zone) => zone.label).join(', ')}`
+          : ''}
+      </small>
       <div aria-hidden="true">
         {history.map((level, index) => (
           <i key={index} style={{ height: `${Math.max(8, level * 100)}%` }} />
@@ -341,6 +379,11 @@ function HandStatus({
       </div>
     </article>
   )
+}
+
+function formatBytes(bytesPerSecond: number): string {
+  if (bytesPerSecond < 1_000) return `${Math.round(bytesPerSecond)} B/s`
+  return `${(bytesPerSecond / 1_000).toFixed(1)} kB/s`
 }
 
 function appendHistory(current: readonly number[], value: number): number[] {

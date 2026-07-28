@@ -209,7 +209,7 @@ export async function saveDeviceMapping(
 ): Promise<DevicesResponse> {
   const response = await fetcher('/api/devices/mapping', {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-glove-control': '1' },
     body: JSON.stringify(mapping),
   })
   if (!response.ok) throw new Error('Failed to save device mapping')
@@ -217,7 +217,10 @@ export async function saveDeviceMapping(
 }
 
 export async function calibrateZero(fetcher: Fetcher = fetch): Promise<CalibrationResponse> {
-  const response = await fetcher('/api/calibration/zero', { method: 'POST' })
+  const response = await fetcher('/api/calibration/zero', {
+    method: 'POST',
+    headers: { 'x-glove-control': '1' },
+  })
   const status = response.status
   if (status === 409) throw new Error('Calibration failed')
   if (status !== 200 && status !== 207) throw new Error('Calibration failed')

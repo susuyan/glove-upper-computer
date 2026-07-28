@@ -39,7 +39,10 @@ describe('glove calibration control', () => {
     const result = await postGloveZeroCalibration(fetcher)
 
     expect(getGloveCalibrationEndpoint()).toBe('/api/calibration/zero')
-    expect(fetcher).toHaveBeenCalledWith('/api/calibration/zero', { method: 'POST' })
+    expect(fetcher).toHaveBeenCalledWith('/api/calibration/zero', {
+      method: 'POST',
+      headers: { 'x-glove-control': '1' },
+    })
     expect(result.ok).toBe(true)
   })
 

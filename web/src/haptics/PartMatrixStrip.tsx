@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import type { MouseEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, MouseEvent } from 'react'
 
 import { heatCss } from '../glove/colormap'
 import type { HandCalibration } from '../glove/calibration'
@@ -37,6 +37,9 @@ export function PartMatrixStrip({ title, live, focus, injected, hand, calibratio
   focusRef.current = focus
   const injectedRef = useRef(injected)
   injectedRef.current = injected
+  const [keyboardCells, setKeyboardCells] = useState<
+    Partial<Record<GlovePartKey, { row: number; col: number }>>
+  >({})
 
   useEffect(() => {
     let raf = 0
@@ -95,6 +98,39 @@ export function PartMatrixStrip({ title, live, focus, injected, hand, calibratio
     onCellClick(spec.key, taxel.row, taxel.col)
   }
 
+  const activateKeyboardCell = (spec: GlovePartSpec, row: number, col: number) => {
+    if (!onCellClick) return
+    const taxel = hand && calibration
+      ? dominantTaxel(matrixCellBinding(spec.key, row, col, hand, calibration))
+      : { row, col }
+    onCellClick(spec.key, taxel.row, taxel.col)
+  }
+
+  const handleCellKeyDown = (spec: GlovePartSpec) => (event: KeyboardEvent<HTMLCanvasElement>) => {
+    if (!onCellClick) return
+    const current = keyboardCells[spec.key] ?? { row: 0, col: 0 }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      activateKeyboardCell(spec, current.row, current.col)
+      return
+    }
+    const movement = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    }[event.key]
+    if (!movement) return
+    event.preventDefault()
+    setKeyboardCells((cells) => ({
+      ...cells,
+      [spec.key]: {
+        row: Math.max(0, Math.min(spec.rows - 1, current.row + movement[0])),
+        col: Math.max(0, Math.min(spec.cols - 1, current.col + movement[1])),
+      },
+    }))
+  }
+
   return (
     <div className="matrix-strip">
       <div className="matrix-hand-title">{title}</div>
@@ -107,7 +143,13 @@ export function PartMatrixStrip({ title, live, focus, injected, hand, calibratio
             width={spec.cols * CELL}
             height={spec.rows * CELL}
             className={onCellClick ? 'matrix-clickable' : undefined}
+            role={onCellClick ? 'button' : 'img'}
+            tabIndex={onCellClick ? 0 : undefined}
+            aria-label={onCellClick
+              ? `${title} ${spec.label} tactile matrix, row ${(keyboardCells[spec.key]?.row ?? 0) + 1}, column ${(keyboardCells[spec.key]?.col ?? 0) + 1}`
+              : `${title} ${spec.label} tactile matrix`}
             onClick={handleCellClick(spec)}
+            onKeyDown={handleCellKeyDown(spec)}
           />
           <figcaption>{spec.label}</figcaption>
         </figure>

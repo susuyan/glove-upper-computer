@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   CALIBRATION_STORAGE_KEY,
+  LEGACY_CALIBRATION_STORAGE_KEY,
   calibrationKey,
   defaultCalibration,
   loadCalibration,
@@ -108,5 +109,16 @@ describe('load/save round trip', () => {
       colFlip: true,
       matrixTransform: 'transpose',
     })
+  })
+
+  it('migrates the legacy multimodal calibration into the standalone namespace', () => {
+    const legacy = defaultCalibration()
+    legacy.hands.left.index.rowFlip = true
+    const storage = memoryStorage({
+      [LEGACY_CALIBRATION_STORAGE_KEY]: JSON.stringify(legacy),
+    })
+
+    expect(loadCalibration(storage).hands.left.index.rowFlip).toBe(true)
+    expect(storage.map.get(CALIBRATION_STORAGE_KEY)).toBe(JSON.stringify(legacy))
   })
 })

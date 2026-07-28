@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -32,6 +33,7 @@ function renderAlignment(onPositionChange = vi.fn()) {
       overlays={createInjectionOverlays()}
       position={{ x: 0, y: 0 }}
       onPositionChange={onPositionChange}
+      onClose={vi.fn()}
     />,
   )
   return { ...result, onPositionChange }
@@ -98,5 +100,38 @@ describe('AlignmentPanel drag lifecycle', () => {
     expect(onPositionChange).toHaveBeenCalledOnce()
     shouldThrow = false
     fireEvent.pointerUp(window)
+  })
+
+  it('moves focus inside, closes with Escape, and restores the opener', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Open alignment</button>
+          {open ? (
+            <AlignmentPanel
+              lives={createEmptyLives()}
+              calibration={defaultCalibration()}
+              mutateCalibration={vi.fn()}
+              focus={null}
+              overlays={createInjectionOverlays()}
+              position={{ x: 0, y: 0 }}
+              onPositionChange={vi.fn()}
+              onClose={() => setOpen(false)}
+            />
+          ) : null}
+        </>
+      )
+    }
+    render(<Harness />)
+    const opener = screen.getByRole('button', { name: 'Open alignment' })
+    opener.focus()
+    fireEvent.click(opener)
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close alignment' }))
+    fireEvent.keyDown(screen.getByLabelText('Alignment controls'), { key: 'Escape' })
+
+    expect(screen.queryByLabelText('Alignment controls')).toBeNull()
+    expect(document.activeElement).toBe(opener)
   })
 })

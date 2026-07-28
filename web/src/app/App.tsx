@@ -112,7 +112,7 @@ export default function App() {
           <span aria-hidden="true" />
           <img src="/brand/df-logo-white.png" alt="数聚变" />
         </div>
-        <h1>触觉手套上位机</h1>
+        <h1>Haptic Glove Upper Computer / 触觉手套上位机</h1>
         <PanelIconButton
           ref={settingsButtonRef}
           icon={Settings2}
@@ -123,7 +123,11 @@ export default function App() {
 
       <div className="app-workspace" inert={setupOpen}>
         {devices ? (
-          <GloveDashboard devices={devices} onOpenDevices={openDeviceSetup} />
+          <GloveDashboard
+            devices={devices}
+            serviceOnline={loadError === null}
+            onOpenDevices={openDeviceSetup}
+          />
         ) : loadError ? (
           <ServiceOffline message={loadError} onRetry={() => void refreshDevices()} />
         ) : (
@@ -141,6 +145,7 @@ export default function App() {
       {devices && setupOpen ? (
         <DeviceSetupPanel
           devices={devices}
+          serviceOnline={loadError === null}
           onDevicesChange={acceptDeviceMutation}
           onDone={() => setSetupOpen(false)}
         />

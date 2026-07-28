@@ -108,7 +108,7 @@ describe('App', () => {
     render(<App />)
     await flushPromises()
 
-    expect(screen.getByRole('heading', { name: '触觉手套上位机' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Haptic Glove Upper Computer / 触觉手套上位机' })).toBeTruthy()
     expect(screen.getByRole('img', { name: '华威科' }).getAttribute('src')).toBe('/brand/huawei-ke-logo-white.png')
     expect(screen.getByRole('img', { name: '数聚变' }).getAttribute('src')).toBe('/brand/df-logo-white.png')
   })
@@ -119,7 +119,7 @@ describe('App', () => {
     render(<App />)
     await flushPromises()
 
-    const title = screen.getByRole('heading', { name: '触觉手套上位机' })
+    const title = screen.getByRole('heading', { name: 'Haptic Glove Upper Computer / 触觉手套上位机' })
     expect(title.hidden).toBe(false)
     expect(appCss).not.toMatch(/\.app-header h1\s*\{[^}]*display:\s*none/s)
     expect(hapticsCss).toMatch(

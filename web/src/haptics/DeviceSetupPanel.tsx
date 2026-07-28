@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
 import { saveDeviceMapping } from '../api/devices'
+import { gloveWebSocketUrl } from '../api/gloveSocket'
 import type {
   DeviceMapping,
   DevicesResponse,
@@ -9,11 +10,13 @@ import type {
   HandRuntimeState,
   PortIdentity,
 } from '../api/devices'
+import { useGloveStream } from '../glove/useGloveStream'
 
 interface DeviceSetupPanelProps {
   devices: DevicesResponse
   onDevicesChange: (devices: DevicesResponse) => void
   onDone: () => void
+  serviceOnline?: boolean
 }
 
 const HAND_COPY: Record<Hand, { label: string; statusLabel: string }> = {
@@ -29,7 +32,12 @@ const STATE_LABELS: Record<HandRuntimeState['state'], string> = {
   error: 'Error',
 }
 
-export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSetupPanelProps) {
+export function DeviceSetupPanel({
+  devices,
+  onDevicesChange,
+  onDone,
+  serviceOnline = true,
+}: DeviceSetupPanelProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const leftSelectRef = useRef<HTMLSelectElement>(null)
   const [draft, setDraft] = useState<Record<Hand, string>>({
@@ -40,6 +48,7 @@ export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSet
   const [hasSaved, setHasSaved] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const { badge, socketState } = useGloveStream(gloveWebSocketUrl(window.location))
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -56,8 +65,13 @@ export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSet
     }
   }, [])
 
+  const savedPorts = (['left', 'right'] as const)
+    .map((hand) => devices.mapping[hand])
+    .filter((port): port is PortIdentity => port !== null)
   const portForPath = (path: string): PortIdentity | null => (
-    devices.ports.find((port) => port.path === path) ?? null
+    devices.ports.find((port) => port.path === path)
+    ?? savedPorts.find((port) => port.path === path)
+    ?? null
   )
 
   const mapping: DeviceMapping = {
@@ -133,6 +147,10 @@ export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSet
             const otherHand = hand === 'left' ? 'right' : 'left'
             const selectedPort = portForPath(draft[hand])
             const runtime = devices.hands[hand]
+            const savedPort = devices.mapping[hand]
+            const options = savedPort && !devices.ports.some((port) => port.path === savedPort.path)
+              ? [savedPort, ...devices.ports]
+              : devices.ports
             return (
               <section className="device-hand" key={hand}>
                 <div className="device-hand-heading">
@@ -157,26 +175,37 @@ export function DeviceSetupPanel({ devices, onDevicesChange, onDone }: DeviceSet
                   }}
                 >
                   <option value="">Not connected</option>
-                  {devices.ports.map((port) => (
+                  {options.map((port) => (
                     <option
                       key={port.path}
                       value={port.path}
                       disabled={draft[otherHand] === port.path}
                     >
                       {portLabel(port)}
+                      {savedPort?.path === port.path && !devices.ports.some((item) => item.path === port.path)
+                        ? ' (saved · unavailable)'
+                        : ''}
                     </option>
                   ))}
                 </select>
                 <div className="device-hand-readout">
                   <strong>{formatRate(runtime.bytes_per_second)}</strong>
-                  <span>{runtime.active_path ?? 'No active port'}</span>
+                  <span>{runtime.active_path ? `Active ${runtime.active_path}` : 'No active port'}</span>
                 </div>
+                <p className="device-stream-diagnostic">
+                  Valid frames {badge.hands[hand].cycleHz} Hz · CRC +{badge.hands[hand].crcDelta}
+                  {' '}({badge.hands[hand].crcErrors})
+                </p>
+                {runtime.error ? <p className="device-runtime-error">{runtime.error}</p> : null}
                 {selectedPort ? <PortDetails port={selectedPort} /> : null}
               </section>
             )
           })}
         </div>
 
+        <p className="device-stream-state">
+          Service {serviceOnline ? 'online' : 'offline'} · WS {socketState}
+        </p>
         <p className="device-touch-hint">Touch the glove to confirm left/right activity</p>
         {message ? <p className="device-setup-message" role="status">{message}</p> : null}
         {error ? <p className="device-setup-error" role="alert">{error}</p> : null}

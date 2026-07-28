@@ -49,6 +49,7 @@ pnpm dev
 ```
 
 Vite proxies `/api` and `/ws` to `127.0.0.1:18780`. Production frontend code uses only same-origin URLs.
+The development WebSocket proxy rewrites its Origin to the backend target; mutating frontend requests also carry the non-simple `X-Glove-Control` header used by the host's browser-request guard.
 
 ## Production operation
 
@@ -108,6 +109,28 @@ Check Device Manager → Ports (COM & LPT) for the assigned `COM` port. If the a
 ## Security boundary
 
 The host has no authentication or TLS and controls local serial hardware. Treat it as a trusted-LAN tool: do not expose it directly to the public internet. Bind `GLOVE_HOST=127.0.0.1` for local-only use. For managed remote access, place it behind an authenticated TLS reverse proxy and restrict firewall access.
+
+Browser control requests are guarded as follows:
+
+- WebSocket upgrades must have the same Origin as the request Host, or an Origin explicitly listed in `GLOVE_ALLOWED_ORIGINS`.
+- Mapping and calibration reject a cross-origin browser request unless it carries `X-Glove-Control: 1`. The standalone Web UI sends this non-simple header; an ordinary cross-origin form cannot. No CORS middleware is enabled, so an untrusted browser origin cannot complete the required preflight.
+- Native tools and `curl` calls without an `Origin` header remain supported. This is intentional and is not authentication.
+
+Set exact additional browser origins as a comma-separated list when a trusted reverse proxy or development origin needs them:
+
+```bash
+GLOVE_ALLOWED_ORIGINS=https://gloves.example.test,http://192.0.2.8:5173 scripts/start.sh
+```
+
+For protection against DNS rebinding or forged `Host` headers, set the hostnames/IP addresses clients actually use. When omitted, any Host is accepted so first-run numeric LAN access keeps working:
+
+```bash
+GLOVE_ALLOWED_HOSTS=127.0.0.1,localhost,192.0.2.8 scripts/start.sh
+```
+
+`GLOVE_ALLOWED_HOSTS` values are host patterns, without a scheme or port. Include every reverse-proxy hostname and LAN address in use. The default trusted-LAN configuration remains susceptible to same-origin DNS rebinding if an attacker can make a victim browser reach the service through an attacker-controlled hostname; use a loopback bind or the explicit host allowlist to close that risk.
+
+`GLOVE_ALLOWED_ORIGINS` only permits the browser security check; it does not enable CORS and does not add authentication. A reverse proxy should preserve the real `Origin` header and authenticate clients before forwarding HTTP and WebSocket traffic.
 
 ## Verification
 

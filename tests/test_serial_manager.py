@@ -199,6 +199,57 @@ def test_reader_prefers_serial_number_when_location_and_path_change(tmp_path: Pa
         manager.stop()
 
 
+def test_resolve_uses_only_a_unique_serial_match() -> None:
+    saved = port("COM7", "2-1", serial_number="duplicate")
+    current = [
+        port("COM19", "7-4", serial_number="duplicate"),
+        port("COM20", "8-5", serial_number="duplicate"),
+    ]
+
+    assert SerialManager._resolve(saved, current) is None
+
+
+def test_resolve_falls_back_to_unique_location_when_serial_is_duplicated() -> None:
+    saved = port("COM7", "2-1", serial_number="duplicate")
+    expected = port("COM19", "2-1", serial_number="duplicate")
+    current = [
+        expected,
+        port("COM20", "8-5", serial_number="duplicate"),
+    ]
+
+    assert SerialManager._resolve(saved, current) == expected
+
+
+def test_two_hands_resolving_to_same_path_reports_collision(tmp_path: Path) -> None:
+    left_saved = port("COM7", "2-1", serial_number="shared")
+    right_saved = port("COM8", "2-2", serial_number="shared")
+    current = port("COM19", "7-4", serial_number="shared")
+    fake_port = FakePort([])
+    backend = FakeBackend([current], {current.path: fake_port})
+    store = ConfigStore(tmp_path / "config.json")
+    store.save(HostConfig(mapping=DeviceMapping(left=left_saved, right=right_saved)))
+    manager = SerialManager(
+        backend=backend,
+        config_store=store,
+        publish=lambda _: None,
+        retry_seconds=0.01,
+    )
+    try:
+        manager.start()
+        wait_until(
+            lambda: any(
+                state.error and "already assigned" in state.error
+                for state in manager.devices().hands.values()
+            )
+        )
+        states = manager.devices().hands
+        assert sum(state.state == "online" for state in states.values()) == 1
+        assert sum(state.state == "error" for state in states.values()) == 1
+        assert sum(state.active_path == current.path for state in states.values()) == 1
+    finally:
+        manager.stop()
+
+
 def test_zero_calibration_reports_each_mapped_hand(tmp_path: Path) -> None:
     left = port("COM7", "2-1")
     right = port("COM8", "2-2")

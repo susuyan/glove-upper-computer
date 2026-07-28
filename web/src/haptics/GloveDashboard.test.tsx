@@ -79,8 +79,17 @@ function deferred<T>() {
 }
 
 const devices: DevicesResponse = {
-  ports: [],
-  mapping: { left: null, right: null },
+  ports: [{
+    path: '/dev/right', vid: null, pid: null, serial_number: null, location: null,
+    manufacturer: null, product: null, description: 'Right glove',
+  }],
+  mapping: {
+    left: null,
+    right: {
+      path: '/dev/right', vid: null, pid: null, serial_number: null, location: null,
+      manufacturer: null, product: null, description: 'Right glove',
+    },
+  },
   hands: {
     left: {
       hand: 'left',
@@ -108,6 +117,17 @@ function thumbFrame(value: number): Uint8Array {
   const crc = crc16(payload)
   return Uint8Array.from([
     0x3c, 0x3c, 0x02, 0x00, payload.length, 0x00,
+    ...payload,
+    crc & 0xff, crc >>> 8,
+    0x3e, 0x3e,
+  ])
+}
+
+function palmFrame(value: number): Uint8Array {
+  const payload = Uint8Array.from([0x61, 0x01, 0x10, 0x10, ...Array(256).fill(value)])
+  const crc = crc16(payload)
+  return Uint8Array.from([
+    0x3c, 0x3c, 0x02, 0x00, payload.length & 0xff, payload.length >>> 8,
     ...payload,
     crc & 0xff, crc >>> 8,
     0x3e, 0x3e,
@@ -280,13 +300,46 @@ describe('GloveDashboard', () => {
 
     act(() => socket.open())
     act(() => vi.advanceTimersByTime(1_000))
-    act(() => socket.message(Uint8Array.from([0x00, ...thumbFrame(73)])))
+    act(() => socket.message(Uint8Array.from([0x00, ...palmFrame(73)])))
     act(() => vi.advanceTimersByTime(1_000))
 
     expect(screen.getByTestId('haptics-panel').getAttribute('data-left-live')).toBe('true')
     expect(screen.getByTestId('haptics-panel').getAttribute('data-right-live')).toBe('true')
     expect(screen.getByTestId('haptics-panel').getAttribute('data-visible-hands')).toBe('left,right')
-    expect(screen.getByTestId('left-status').textContent).toContain('offline')
-    expect(screen.getByTestId('right-status').textContent).toContain('Hz')
+    expect(screen.getByText('partial online')).toBeTruthy()
+    expect(screen.getByTestId('left-status').textContent).toContain('unmapped')
+    expect(screen.getByTestId('right-status').textContent).toContain('1 Hz')
+    expect(screen.getByTestId('right-status').textContent).toContain('CRC +0')
+  })
+
+  it('swaps device and stream diagnostics together with the rendered hands', () => {
+    render(<GloveDashboard devices={devices} onOpenDevices={vi.fn()} />)
+    const socket = FakeWebSocket.instances[0]
+
+    act(() => socket.open())
+    act(() => socket.message(Uint8Array.from([0x00, ...palmFrame(73)])))
+    act(() => vi.advanceTimersByTime(1_000))
+    fireEvent.click(screen.getByRole('button', { name: 'Swap Hands / 交换左右手' }))
+
+    expect(screen.getByTestId('left-status').textContent).toContain('online')
+    expect(screen.getByTestId('left-status').textContent).toContain('1 Hz')
+    expect(screen.getByTestId('right-status').textContent).toContain('unmapped')
+  })
+
+  it('labels corrupt-only traffic as stream invalid and exposes CRC activity', () => {
+    const corruptOnly = structuredClone(devices)
+    corruptOnly.hands.right.bytes_per_second = 512
+    render(<GloveDashboard devices={corruptOnly} onOpenDevices={vi.fn()} />)
+    const socket = FakeWebSocket.instances[0]
+    const corrupt = thumbFrame(50)
+    corrupt[corrupt.length - 4] ^= 0xff
+
+    act(() => socket.open())
+    act(() => socket.message(Uint8Array.from([0x00, ...corrupt])))
+    act(() => vi.advanceTimersByTime(1_000))
+
+    expect(screen.getByText('stream invalid')).toBeTruthy()
+    expect(screen.getByTestId('right-status').textContent).toContain('CRC +1')
+    expect(screen.getByTestId('right-status').textContent).toContain('512 B/s')
   })
 })

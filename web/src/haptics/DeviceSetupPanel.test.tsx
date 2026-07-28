@@ -5,6 +5,18 @@ import { saveDeviceMapping } from '../api/devices'
 import type { DevicesResponse, HandState, PortIdentity } from '../api/devices'
 import { DeviceSetupPanel } from './DeviceSetupPanel'
 
+class FakeWebSocket {
+  static instances: FakeWebSocket[] = []
+  binaryType = ''
+  onclose: (() => void) | null = null
+  onerror: (() => void) | null = null
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onopen: (() => void) | null = null
+
+  constructor() { FakeWebSocket.instances.push(this) }
+  close() { this.onclose?.() }
+}
+
 vi.mock('../api/devices', async (importOriginal) => {
   const original = await importOriginal<typeof import('../api/devices')>()
   return { ...original, saveDeviceMapping: vi.fn() }
@@ -70,9 +82,14 @@ function savedResponse(left: PortIdentity | null, right: PortIdentity | null): D
 
 beforeEach(() => {
   vi.mocked(saveDeviceMapping).mockReset()
+  vi.stubGlobal('WebSocket', FakeWebSocket)
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  FakeWebSocket.instances = []
+  vi.unstubAllGlobals()
+})
 
 describe('DeviceSetupPanel', () => {
   it('offers Not connected and every enumerated port in both selectors', () => {
@@ -84,6 +101,51 @@ describe('DeviceSetupPanel', () => {
       expect(within(select).getByRole('option', { name: 'COM7 — Virtual COM Port' })).toBeTruthy()
       expect(within(select).getByRole('option', { name: 'COM8 — USB-SERIAL CH340' })).toBeTruthy()
     }
+  })
+
+  it('preserves an unavailable saved selector and its complete identity on save', async () => {
+    const saved: PortIdentity = {
+      ...ports[0],
+      path: 'COM3',
+      serial_number: 'SAVED-003',
+      location: '4-1',
+    }
+    const disconnected = response('disconnected', 'unmapped')
+    disconnected.mapping.left = saved
+    vi.mocked(saveDeviceMapping).mockResolvedValue(disconnected)
+
+    render(
+      <DeviceSetupPanel
+        devices={disconnected}
+        onDevicesChange={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    )
+
+    const savedOption = within(screen.getByLabelText('Left hand')).getByRole(
+      'option',
+      { name: /COM3.*saved.*unavailable/i },
+    )
+    expect((savedOption as HTMLOptionElement).selected).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and test' }))
+
+    await screen.findByText('Mapping applied. Touch each glove to verify activity.')
+    expect(saveDeviceMapping).toHaveBeenCalledWith({ left: saved, right: null })
+  })
+
+  it('shows the resolved active path without replacing the saved selector', () => {
+    const saved = { ...ports[0], path: 'COM3' }
+    const moved = response('online', 'unmapped')
+    moved.mapping.left = saved
+    moved.hands.left.active_path = 'COM19'
+    moved.hands.left.bytes_per_second = 768
+    moved.ports = [{ ...ports[0], path: 'COM19' }]
+
+    render(<DeviceSetupPanel devices={moved} onDevicesChange={vi.fn()} onDone={vi.fn()} />)
+
+    expect((screen.getByLabelText('Left hand') as HTMLSelectElement).value).toBe('COM3')
+    expect(screen.getByText(/Active COM19/)).toBeTruthy()
+    expect(screen.getByText('768 B/s')).toBeTruthy()
   })
 
   it('disables a port in the opposite selector', () => {
@@ -161,5 +223,12 @@ describe('DeviceSetupPanel', () => {
     expect(screen.getByLabelText('Left hand status').textContent).toContain(label)
     expect(screen.getByText('Touch the glove to confirm left/right activity')).toBeTruthy()
     expect(screen.getByText('0 B/s')).toBeTruthy()
+  })
+
+  it('shows websocket, valid-cycle, and CRC diagnostics for physical-side confirmation', () => {
+    render(<DeviceSetupPanel devices={response()} onDevicesChange={vi.fn()} onDone={vi.fn()} />)
+
+    expect(screen.getByText('Service online · WS connecting')).toBeTruthy()
+    expect(screen.getAllByText('Valid frames 0 Hz · CRC +0 (0)')).toHaveLength(2)
   })
 })

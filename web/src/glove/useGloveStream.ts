@@ -15,8 +15,8 @@ const EMPTY_BADGE: GloveBadge = {
   connected: false,
   kibps: 0,
   hands: {
-    right: { online: false, cycleHz: 0, crcErrors: 0 },
-    left: { online: false, cycleHz: 0, crcErrors: 0 },
+    right: { online: false, cycleHz: 0, crcErrors: 0, crcDelta: 0 },
+    left: { online: false, cycleHz: 0, crcErrors: 0, crcDelta: 0 },
   },
 }
 
@@ -92,6 +92,7 @@ export function useGloveStream(url: string): {
     connect()
 
     const previousCycles: Record<Hand, number> = { right: 0, left: 0 }
+    const previousCrcErrors: Record<Hand, number> = { right: 0, left: 0 }
     let previousBytes = 0
     const interval = setInterval(() => {
       const now = performance.now()
@@ -104,16 +105,20 @@ export function useGloveStream(url: string): {
             online: connected && now - lives.right.lastFrameAt < 1500,
             cycleHz: lives.right.cycles - previousCycles.right,
             crcErrors: decoders.right.stats.crcErrors,
+            crcDelta: decoders.right.stats.crcErrors - previousCrcErrors.right,
           },
           left: {
             online: connected && now - lives.left.lastFrameAt < 1500,
             cycleHz: lives.left.cycles - previousCycles.left,
             crcErrors: decoders.left.stats.crcErrors,
+            crcDelta: decoders.left.stats.crcErrors - previousCrcErrors.left,
           },
         },
       })
       previousCycles.right = lives.right.cycles
       previousCycles.left = lives.left.cycles
+      previousCrcErrors.right = decoders.right.stats.crcErrors
+      previousCrcErrors.left = decoders.left.stats.crcErrors
       previousBytes = totalBytes
     }, 1000)
 

@@ -252,7 +252,15 @@ class SerialManager:
                     )
                     stop.wait(self.retry_seconds)
                     continue
-                self._set_state(hand, worker, "connecting", active_path=current.path)
+                if not self._claim_path(hand, worker, current.path):
+                    self._set_state(
+                        hand,
+                        worker,
+                        "error",
+                        error="resolved serial port is already assigned; remap devices",
+                    )
+                    stop.wait(self.retry_seconds)
+                    continue
                 port = self.backend.open(current.path)
                 if not self._attach_port(hand, worker, port):
                     return
@@ -303,21 +311,32 @@ class SerialManager:
     @staticmethod
     def _resolve(saved: PortIdentity, current: list[PortIdentity]) -> PortIdentity | None:
         if saved.serial_number:
-            match = next((item for item in current if item.serial_number == saved.serial_number), None)
-            if match is not None:
-                return match
+            matches = [item for item in current if item.serial_number == saved.serial_number]
+            if len(matches) == 1:
+                return matches[0]
         if saved.location and saved.vid is not None and saved.pid is not None:
-            match = next(
-                (
-                    item
-                    for item in current
-                    if item.location == saved.location and item.vid == saved.vid and item.pid == saved.pid
-                ),
-                None,
+            matches = [
+                item
+                for item in current
+                if item.location == saved.location and item.vid == saved.vid and item.pid == saved.pid
+            ]
+            if len(matches) == 1:
+                return matches[0]
+        matches = [item for item in current if item.path == saved.path]
+        return matches[0] if len(matches) == 1 else None
+
+    def _claim_path(self, hand: Hand, worker: Worker, path: str) -> bool:
+        with self._lock:
+            if self._workers.get(hand) is not worker or worker.stop.is_set():
+                return False
+            for other_hand, state in self._states.items():
+                if other_hand != hand and state.active_path == path:
+                    return False
+            current = self._states[hand]
+            self._states[hand] = current.model_copy(
+                update={"state": "connecting", "active_path": path, "error": None}
             )
-            if match is not None:
-                return match
-        return next((item for item in current if item.path == saved.path), None)
+            return True
 
     def _set_state(
         self,
@@ -372,6 +391,7 @@ class SerialManager:
             self._states[hand] = current.model_copy(
                 update={
                     "state": "disconnected",
+                    "active_path": None,
                     "reconnect_count": current.reconnect_count + 1,
                     "error": error,
                 }
