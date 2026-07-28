@@ -1,0 +1,119 @@
+# Glove Upper Computer
+
+A standalone, browser-based host for live visualization and setup of one or two tactile gloves. The application keeps the glove pressure view, device mapping, alignment controls, zero calibration, and branded header. It intentionally excludes recording and replay, PICO/VR, robot and URDF views, video/MediaMTX, Rerun, and other functionality from the source system.
+
+## Architecture
+
+The Python host owns the serial ports and serves the production Web application on one configurable TCP port. The browser uses same-origin endpoints:
+
+- `GET /api/health` for host health
+- `GET /api/devices` and `PUT /api/devices/mapping` for discovery and mapping
+- `POST /api/calibration/zero` for zero calibration
+- `WS /ws/gloves` for live binary glove frames
+- `/` and `/assets/*` for the built single-page application
+
+This is a live-only system. It does not persist or replay sensor frames. Host-side device mapping is stored under `GLOVE_DATA_DIR`; browser-local view and alignment preferences are stored in that browser's local storage.
+
+## Install
+
+Requirements are Python 3.11 or newer, Node.js, and pnpm.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+cd web
+pnpm install --frozen-lockfile
+pnpm build
+cd ..
+```
+
+On Windows PowerShell, create and install the Python environment with:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+Set-Location web
+pnpm install --frozen-lockfile
+pnpm build
+Set-Location ..
+```
+
+## Development
+
+Run the API host and Vite in separate terminals:
+
+```bash
+.venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 18780 --reload
+cd web
+pnpm dev
+```
+
+Vite proxies `/api` and `/ws` to `127.0.0.1:18780`. Production frontend code uses only same-origin URLs.
+
+## Production operation
+
+Build the Web application before starting the host. On Linux or macOS:
+
+```bash
+cd web && pnpm build && cd ..
+scripts/start.sh
+```
+
+On Windows PowerShell:
+
+```powershell
+Set-Location web; pnpm build; Set-Location ..
+.\scripts\start.ps1
+```
+
+The default bind address is `0.0.0.0:18780`. Override the host, port, or data directory before launching:
+
+```bash
+GLOVE_HOST=127.0.0.1 GLOVE_PORT=18780 GLOVE_DATA_DIR=/path/to/data scripts/start.sh
+```
+
+```powershell
+$env:GLOVE_HOST = "127.0.0.1"
+$env:GLOVE_PORT = "18780"
+$env:GLOVE_DATA_DIR = "C:\GloveData"
+.\scripts\start.ps1
+```
+
+Without `GLOVE_DATA_DIR`, configuration is stored in `.glove-upper-computer/config.json` under the project directory.
+
+To open the interface from another device on the same LAN, browse to `http://<host-lan-ip>:18780`. Allow inbound TCP port `18780` through the host firewall when necessary. Hostnames printed by the launcher may depend on local DNS; use the numeric LAN address if the hostname is not resolvable.
+
+## Device setup and operation
+
+Open **Devices / 设备** and assign a discovered serial device to the left or right hand. Save the mapping, then physically touch the glove and confirm that the matching side reacts in the live view. Swap the mapping if the wrong side reacts. A single mapped glove is supported; the missing hand remains disconnected while the available hand continues to stream and calibrate.
+
+For zero calibration, put on the glove completely, open **Glove Calibrate / 手套校准**, and read the posture instructions before confirming. Keep the palm facing upward with the hand relaxed and flat on a table for the full ten-second UI countdown. The host reports success or failure independently for each mapped hand.
+
+Two CH340 adapters often expose no stable serial number. If both devices lack serial numbers, moving them between USB ports can change their operating-system paths and may require remapping left and right.
+
+## Platform diagnostics
+
+### Linux
+
+Serial devices usually appear as `/dev/ttyUSB*` or `/dev/ttyACM*`. If discovery works but opening a port fails, add the operator to the distribution's serial-access group (commonly `dialout`) and sign out and back in. For managed installations, add a narrowly scoped udev rule using the adapter VID/PID and appropriate group permissions; do not make serial devices world-writable.
+
+### macOS
+
+Use the `/dev/cu.*` device rather than the matching `/dev/tty.*` entry for outbound serial connections. If no CH340 device appears, verify the cable, inspect System Information → USB, and check whether the macOS version needs a vendor driver. Reconnect the adapter after installing or approving a driver.
+
+### Windows
+
+Check Device Manager → Ports (COM & LPT) for the assigned `COM` port. If the adapter is absent or marked with an error, install or update the appropriate CH340 driver, reconnect it, and confirm that no other application has the port open. Device mapping may need to be repeated when Windows assigns a new COM number.
+
+## Security boundary
+
+The host has no authentication or TLS and controls local serial hardware. Treat it as a trusted-LAN tool: do not expose it directly to the public internet. Bind `GLOVE_HOST=127.0.0.1` for local-only use. For managed remote access, place it behind an authenticated TLS reverse proxy and restrict firewall access.
+
+## Verification
+
+```bash
+.venv/bin/python -m pytest -v
+cd web
+pnpm test
+pnpm build
+```

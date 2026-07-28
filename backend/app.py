@@ -1,4 +1,5 @@
 import asyncio
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -14,7 +15,14 @@ from .serial_backend import PySerialBackend
 from .serial_manager import SerialManager
 
 
-DEFAULT_CONFIG_PATH = Path.home() / ".glove-upper-computer" / "config.json"
+def default_config_path() -> Path:
+    data_dir = os.environ.get("GLOVE_DATA_DIR")
+    root = (
+        Path(data_dir).expanduser()
+        if data_dir
+        else Path.cwd() / ".glove-upper-computer"
+    )
+    return root / "config.json"
 
 
 def create_app(
@@ -31,7 +39,7 @@ def create_app(
         if manager is None:
             manager = SerialManager(
                 backend=PySerialBackend(),
-                config_store=ConfigStore(config_path or DEFAULT_CONFIG_PATH),
+                config_store=ConfigStore(config_path or default_config_path()),
                 publish=fanout.publish_from_thread,
             )
         else:
@@ -119,6 +127,8 @@ def create_app(
 
         @app.get("/{path:path}")
         def spa(path: str) -> FileResponse:
+            if path in {"api", "ws"} or path.startswith(("api/", "ws/")):
+                raise HTTPException(status_code=404, detail="Not Found")
             requested = (resolved_web_dist / path).resolve()
             if (
                 path

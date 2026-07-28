@@ -6,6 +6,7 @@ import pytest
 from fastapi import WebSocket
 from fastapi.testclient import TestClient
 
+from backend import app as app_module
 from backend.app import create_app
 from backend.fanout import BinaryFanout
 from backend.schemas import DeviceMapping, DevicesResponse, HandRuntimeState, PortIdentity
@@ -68,6 +69,45 @@ def test_missing_web_build_has_diagnostic_root(tmp_path: Path) -> None:
     response = client.get("/")
     assert response.status_code == 503
     assert response.json()["detail"] == "Web build is unavailable"
+
+
+def test_built_spa_and_assets_are_served(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    (dist / "index.html").write_text("<div id='root'></div>", encoding="utf-8")
+    (dist / "real_man_hand.glb").write_bytes(b"glb")
+    (assets / "app.js").write_text("export {}", encoding="utf-8")
+
+    client = TestClient(create_app(web_dist=dist))
+
+    assert client.get("/").status_code == 200
+    assert client.get("/devices").text == "<div id='root'></div>"
+    assert client.get("/real_man_hand.glb").content == b"glb"
+    assert client.get("/assets/app.js").status_code == 200
+
+
+def test_unknown_api_route_is_not_handled_by_spa_fallback(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<div id='root'></div>", encoding="utf-8")
+
+    client = TestClient(create_app(web_dist=dist))
+    response = client.get("/api/not-found")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+    assert client.get("/ws").status_code == 404
+    assert client.get("/ws/gloves").status_code == 404
+
+
+def test_default_config_path_uses_glove_data_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GLOVE_DATA_DIR", str(tmp_path))
+
+    assert app_module.default_config_path() == tmp_path / "config.json"
 
 
 def test_spa_does_not_serve_files_outside_web_build(tmp_path: Path) -> None:
