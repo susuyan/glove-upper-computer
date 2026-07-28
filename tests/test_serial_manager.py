@@ -338,6 +338,56 @@ def test_stop_joins_reader_without_holding_manager_lock(tmp_path: Path) -> None:
     assert callback_done.is_set()
 
 
+def test_later_lifecycle_call_waits_for_existing_hand_retirement(tmp_path: Path) -> None:
+    old_identity = port("COM7", "2-1")
+    new_identity = port("COM9", "2-3")
+    old_port = FakePort([b"first", b"stale"])
+    new_port = FakePort([])
+    backend = FakeBackend(
+        [old_identity, new_identity],
+        {old_identity.path: old_port, new_identity.path: new_port},
+    )
+    store = ConfigStore(tmp_path / "config.json")
+    store.save(HostConfig(mapping=DeviceMapping(left=old_identity, right=None)))
+    callback_entered = threading.Event()
+    release_callback = threading.Event()
+    second_completed = threading.Event()
+    published: list[bytes] = []
+
+    def publish(message: bytes) -> None:
+        published.append(message)
+        callback_entered.set()
+        assert release_callback.wait(timeout=1)
+
+    manager = SerialManager(backend=backend, config_store=store, publish=publish, retry_seconds=0.01)
+    manager.start()
+    assert callback_entered.wait(timeout=0.5)
+
+    first = threading.Thread(target=manager.stop, daemon=True)
+    first.start()
+    wait_until(lambda: old_port.closed)
+
+    def update_mapping() -> None:
+        manager.update_mapping(DeviceMapping(left=new_identity, right=None))
+        second_completed.set()
+
+    second = threading.Thread(target=update_mapping, daemon=True)
+    second.start()
+    wait_until(lambda: manager.devices().mapping.left == new_identity)
+    try:
+        assert not second_completed.wait(timeout=0.05)
+    finally:
+        release_callback.set()
+        first.join(timeout=0.5)
+        second.join(timeout=0.5)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert second_completed.is_set()
+    assert published == [b"\x01first"]
+    manager.stop()
+
+
 @pytest.mark.parametrize("callback_action", ["stop", "update_mapping"])
 def test_publish_callback_can_reenter_lifecycle_during_concurrent_shutdown(
     tmp_path: Path,
