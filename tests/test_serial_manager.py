@@ -73,6 +73,14 @@ class FakeBackend:
         return result
 
 
+class FakeClock:
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def __call__(self) -> float:
+        return self.value
+
+
 def port(path: str, location: str, *, serial_number: str | None = None) -> PortIdentity:
     return PortIdentity(
         path=path,
@@ -211,23 +219,55 @@ def test_zero_calibration_reports_each_mapped_hand(tmp_path: Path) -> None:
         manager.stop()
 
 
-def test_byte_rate_uses_a_one_second_window(tmp_path: Path) -> None:
+def test_byte_rate_excludes_chunks_older_than_one_second(tmp_path: Path) -> None:
     left = port("COM7", "2-1")
-    fake_port = FakePort([b"a" * 40, b"b" * 60])
+    fake_port = FakePort([])
     backend = FakeBackend([left], {left.path: fake_port})
     store = ConfigStore(tmp_path / "config.json")
     store.save(HostConfig(mapping=DeviceMapping(left=left, right=None)))
-    clock_values = iter([0.0, 1.0])
+    clock = FakeClock(0.0)
     manager = SerialManager(
         backend=backend,
         config_store=store,
         publish=lambda _: None,
         retry_seconds=0.01,
-        clock=lambda: next(clock_values),
+        clock=clock,
     )
     try:
         manager.start()
-        wait_until(lambda: manager.devices().hands["left"].bytes_per_second == 100.0)
+        wait_until(lambda: manager.devices().hands["left"].state == "online")
+        fake_port.chunks.put(b"a" * 40)
+        wait_until(lambda: manager.devices().hands["left"].bytes_per_second == 40.0)
+
+        clock.value = 10.0
+        fake_port.chunks.put(b"b" * 60)
+        wait_until(lambda: manager.devices().hands["left"].bytes_per_second == 60.0)
+    finally:
+        manager.stop()
+
+
+def test_byte_rate_becomes_zero_after_one_second_without_data(tmp_path: Path) -> None:
+    left = port("COM7", "2-1")
+    fake_port = FakePort([])
+    backend = FakeBackend([left], {left.path: fake_port})
+    store = ConfigStore(tmp_path / "config.json")
+    store.save(HostConfig(mapping=DeviceMapping(left=left, right=None)))
+    clock = FakeClock(0.0)
+    manager = SerialManager(
+        backend=backend,
+        config_store=store,
+        publish=lambda _: None,
+        retry_seconds=0.01,
+        clock=clock,
+    )
+    try:
+        manager.start()
+        wait_until(lambda: manager.devices().hands["left"].state == "online")
+        fake_port.chunks.put(b"a" * 40)
+        wait_until(lambda: manager.devices().hands["left"].bytes_per_second == 40.0)
+
+        clock.value = 1.01
+        assert manager.devices().hands["left"].bytes_per_second == 0.0
     finally:
         manager.stop()
 
@@ -296,3 +336,57 @@ def test_stop_joins_reader_without_holding_manager_lock(tmp_path: Path) -> None:
 
     assert not stopper.is_alive()
     assert callback_done.is_set()
+
+
+@pytest.mark.parametrize("callback_action", ["stop", "update_mapping"])
+def test_publish_callback_can_reenter_lifecycle_during_concurrent_shutdown(
+    tmp_path: Path,
+    callback_action: str,
+) -> None:
+    old_identity = port("COM7", "2-1")
+    new_identity = port("COM9", "2-3")
+    old_port = FakePort([b"first", b"stale"])
+    new_port = FakePort([b"fresh"])
+    backend = FakeBackend(
+        [old_identity, new_identity],
+        {old_identity.path: old_port, new_identity.path: new_port},
+    )
+    store = ConfigStore(tmp_path / "config.json")
+    store.save(HostConfig(mapping=DeviceMapping(left=old_identity, right=None)))
+    callback_entered = threading.Event()
+    allow_reentry = threading.Event()
+    callback_completed = threading.Event()
+    published: list[bytes] = []
+    manager: SerialManager
+
+    def publish(message: bytes) -> None:
+        published.append(message)
+        if message != b"\x01first":
+            return
+        callback_entered.set()
+        assert allow_reentry.wait(timeout=1)
+        if callback_action == "stop":
+            manager.stop()
+        else:
+            manager.update_mapping(DeviceMapping(left=new_identity, right=None))
+        callback_completed.set()
+
+    manager = SerialManager(backend=backend, config_store=store, publish=publish, retry_seconds=0.01)
+    manager.start()
+    assert callback_entered.wait(timeout=0.5)
+
+    concurrent_action = manager.update_mapping if callback_action == "stop" else lambda _: manager.stop()
+    lifecycle_thread = threading.Thread(
+        target=concurrent_action,
+        args=(DeviceMapping(left=new_identity, right=None),),
+        daemon=True,
+    )
+    lifecycle_thread.start()
+    wait_until(lambda: old_port.closed)
+    allow_reentry.set()
+
+    assert callback_completed.wait(timeout=0.5)
+    lifecycle_thread.join(timeout=0.5)
+    assert not lifecycle_thread.is_alive()
+    assert published == [b"\x01first"]
+    manager.stop()

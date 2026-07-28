@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from collections import deque
 from dataclasses import dataclass, field
 from time import monotonic, time_ns
 from typing import Callable, Iterable
@@ -44,7 +45,8 @@ class SerialManager:
         self._running = False
         self._workers: dict[Hand, Worker] = {}
         self._ports: dict[Hand, SerialPort] = {}
-        self._rate_windows: dict[Hand, tuple[float, int]] = {}
+        self._retiring_hands: set[Hand] = set()
+        self._rate_windows: dict[Hand, deque[tuple[float, int]]] = {}
         self._states: dict[Hand, HandRuntimeState] = {
             hand: HandRuntimeState(
                 hand=hand,
@@ -56,8 +58,6 @@ class SerialManager:
     def start(self) -> None:
         with self._lifecycle_lock:
             with self._lock:
-                if self._running:
-                    return
                 self._running = True
                 workers = self._prepare_workers_locked(HANDS)
             self._start_workers(workers)
@@ -67,7 +67,7 @@ class SerialManager:
             with self._lock:
                 self._running = False
                 workers = self._detach_workers_locked(HANDS)
-            self._shutdown_workers(workers)
+        self._retire_workers(workers)
 
     def update_mapping(self, mapping: DeviceMapping) -> None:
         with self._lifecycle_lock:
@@ -78,18 +78,25 @@ class SerialManager:
                 changed = tuple(hand for hand in HANDS if getattr(previous, hand) != getattr(mapping, hand))
                 self._config = config
                 workers = self._detach_workers_locked(changed)
-            self._shutdown_workers(workers)
-            with self._lock:
                 replacements = self._prepare_workers_locked(changed) if self._running else []
             self._start_workers(replacements)
+        self._retire_workers(workers)
 
     def devices(self) -> DevicesResponse:
         ports = self.backend.list_ports()
         with self._lock:
+            now = self.clock()
+            hands: dict[Hand, HandRuntimeState] = {}
+            for hand, state in self._states.items():
+                if state.state == "online":
+                    byte_rate = self._byte_rate_locked(hand, now)
+                    state = state.model_copy(update={"bytes_per_second": byte_rate})
+                    self._states[hand] = state
+                hands[hand] = state.model_copy(deep=True)
             return DevicesResponse(
                 ports=ports,
                 mapping=self._config.mapping.model_copy(deep=True),
-                hands={hand: state.model_copy(deep=True) for hand, state in self._states.items()},
+                hands=hands,
             )
 
     def calibrate_zero(self) -> dict[Hand, dict[str, object]]:
@@ -114,7 +121,7 @@ class SerialManager:
     def _prepare_workers_locked(self, hands: Iterable[Hand]) -> list[Worker]:
         workers: list[Worker] = []
         for hand in hands:
-            if hand in self._workers:
+            if hand in self._workers or hand in self._retiring_hands:
                 continue
             selected = getattr(self._config.mapping, hand)
             if selected is None:
@@ -152,6 +159,7 @@ class SerialManager:
             if worker is not None:
                 worker.stop.set()
             if worker is not None or port is not None:
+                self._retiring_hands.add(hand)
                 detached.append((hand, worker, port))
             selected = getattr(self._config.mapping, hand)
             self._states[hand] = HandRuntimeState(
@@ -160,11 +168,13 @@ class SerialManager:
             )
         return detached
 
-    def _shutdown_workers(
+    def _retire_workers(
         self,
         workers: Iterable[tuple[Hand, Worker | None, SerialPort | None]],
     ) -> None:
         detached = list(workers)
+        if not detached:
+            return
         for _, _, port in detached:
             if port is not None:
                 self._close_port(port)
@@ -175,6 +185,12 @@ class SerialManager:
                 pass
             if worker.thread is not threading.current_thread():
                 worker.thread.join(timeout=2)
+        with self._lifecycle_lock:
+            with self._lock:
+                for hand, _, _ in detached:
+                    self._retiring_hands.discard(hand)
+                replacements = self._prepare_workers_locked(HANDS) if self._running else []
+            self._start_workers(replacements)
 
     def _run_hand(self, hand: Hand, stop: threading.Event) -> None:
         worker = self._worker_for(hand, stop)
@@ -286,15 +302,9 @@ class SerialManager:
                 return
             current = self._states[hand]
             now = self.clock()
-            start, accumulated = self._rate_windows.get(hand, (now, 0))
-            accumulated += size
-            elapsed = now - start
-            byte_rate = current.bytes_per_second
-            if elapsed >= 1.0:
-                byte_rate = accumulated / elapsed
-                self._rate_windows[hand] = (now, 0)
-            else:
-                self._rate_windows[hand] = (start, accumulated)
+            window = self._rate_windows.setdefault(hand, deque())
+            window.append((now, size))
+            byte_rate = self._byte_rate_locked(hand, now)
             self._states[hand] = current.model_copy(
                 update={
                     "state": "online",
@@ -304,6 +314,15 @@ class SerialManager:
                     "error": None,
                 }
             )
+
+    def _byte_rate_locked(self, hand: Hand, now: float) -> float:
+        window = self._rate_windows.get(hand)
+        if window is None:
+            return 0.0
+        cutoff = now - 1.0
+        while window and window[0][0] < cutoff:
+            window.popleft()
+        return float(sum(size for _, size in window))
 
     def _increment_reconnect(self, hand: Hand, worker: Worker, error: str) -> None:
         with self._lock:
