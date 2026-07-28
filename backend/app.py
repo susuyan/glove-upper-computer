@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,7 +9,8 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .config_store import ConfigStore
 from .fanout import BinaryFanout
@@ -41,6 +43,64 @@ def configured_allowed_hosts() -> set[str]:
         for host in os.environ.get("GLOVE_ALLOWED_HOSTS", "").split(",")
         if host.strip()
     }
+
+
+def _hostname_from_host_header(host: str) -> str | None:
+    if not host or any(character.isspace() for character in host):
+        return None
+    try:
+        parsed = urlsplit(f"//{host}")
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        return None
+    if hostname is None or parsed.username is not None or parsed.password is not None:
+        return None
+    return hostname.rstrip(".").lower()
+
+
+def _host_allowed(host: str, extras: set[str]) -> bool:
+    hostname = _hostname_from_host_header(host)
+    if hostname is None:
+        return False
+    try:
+        ipaddress.ip_address(hostname)
+        return True
+    except ValueError:
+        pass
+    if hostname == "localhost" or hostname.endswith(".localhost"):
+        return True
+    for configured in extras:
+        pattern = configured.rstrip(".").lower()
+        if pattern == "*" or pattern == hostname:
+            return True
+        if pattern.startswith("*.") and hostname.endswith(pattern[1:]):
+            return True
+    return False
+
+
+class SafeHostMiddleware:
+    def __init__(self, app: ASGIApp, allowed_hosts: set[str]) -> None:
+        self.app = app
+        self.allowed_hosts = allowed_hosts
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in {"http", "websocket"}:
+            headers = dict(scope.get("headers", []))
+            host = headers.get(b"host", b"").decode("latin-1")
+            if not _host_allowed(host, self.allowed_hosts):
+                if scope["type"] == "websocket":
+                    await send(
+                        {
+                            "type": "websocket.close",
+                            "code": 1008,
+                            "reason": "Host is not allowed",
+                        }
+                    )
+                else:
+                    await PlainTextResponse("Invalid host header", status_code=400)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def _request_origin(scheme: str, host: str) -> str:
@@ -101,8 +161,7 @@ def create_app(
 
     app = FastAPI(title="Glove Upper Computer", version="0.1.0", lifespan=lifespan)
     host_allowlist = configured_allowed_hosts() if allowed_hosts is None else allowed_hosts
-    if host_allowlist and "*" not in host_allowlist:
-        app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(host_allowlist))
+    app.add_middleware(SafeHostMiddleware, allowed_hosts=host_allowlist)
     resolved_web_dist = web_dist or Path(__file__).resolve().parents[1] / "web" / "dist"
     origin_allowlist = configured_allowed_origins() if allowed_origins is None else allowed_origins
 

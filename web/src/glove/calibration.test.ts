@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import {
   CALIBRATION_STORAGE_KEY,
-  LEGACY_CALIBRATION_STORAGE_KEY,
   calibrationKey,
   defaultCalibration,
   loadCalibration,
@@ -111,14 +110,14 @@ describe('load/save round trip', () => {
     })
   })
 
-  it('migrates the legacy multimodal calibration into the standalone namespace', () => {
+  it('does not inherit calibration from the shared multimodal namespace', () => {
     const legacy = defaultCalibration()
     legacy.hands.left.index.rowFlip = true
     const storage = memoryStorage({
-      [LEGACY_CALIBRATION_STORAGE_KEY]: JSON.stringify(legacy),
+      'haptics.calibration.v4': JSON.stringify(legacy),
     })
 
-    expect(loadCalibration(storage).hands.left.index.rowFlip).toBe(true)
-    expect(storage.map.get(CALIBRATION_STORAGE_KEY)).toBe(JSON.stringify(legacy))
+    expect(loadCalibration(storage)).toEqual(defaultCalibration())
+    expect(storage.map.get(CALIBRATION_STORAGE_KEY)).toBeUndefined()
   })
 })

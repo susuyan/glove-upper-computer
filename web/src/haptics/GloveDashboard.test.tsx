@@ -326,6 +326,24 @@ describe('GloveDashboard', () => {
     expect(screen.getByTestId('right-status').textContent).toContain('unmapped')
   })
 
+  it('swaps accumulated activity history with its physical hand', () => {
+    render(<GloveDashboard devices={devices} onOpenDevices={vi.fn()} />)
+    const socket = FakeWebSocket.instances[0]
+
+    act(() => socket.open())
+    act(() => socket.message(Uint8Array.from([0x00, ...palmFrame(255)])))
+    act(() => vi.advanceTimersByTime(240))
+    expect([...screen.getByTestId('right-status').querySelectorAll('i')]
+      .some((bar) => bar.style.height !== '8%')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Swap Hands / 交换左右手' }))
+
+    expect([...screen.getByTestId('left-status').querySelectorAll('i')]
+      .some((bar) => bar.style.height !== '8%')).toBe(true)
+    expect([...screen.getByTestId('right-status').querySelectorAll('i')]
+      .every((bar) => bar.style.height === '8%')).toBe(true)
+  })
+
   it('labels corrupt-only traffic as stream invalid and exposes CRC activity', () => {
     const corruptOnly = structuredClone(devices)
     corruptOnly.hands.right.bytes_per_second = 512

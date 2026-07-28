@@ -15,6 +15,7 @@ import { matrixCellBinding } from './matrixDisplay'
 const CELL = 8 // px per sensor cell
 const FOCUS_COLOR = '#ffffff'
 const INJECT_COLOR = '#22d3ee'
+const KEYBOARD_COLOR = '#facc15'
 
 interface Props {
   title: string
@@ -40,6 +41,11 @@ export function PartMatrixStrip({ title, live, focus, injected, hand, calibratio
   const [keyboardCells, setKeyboardCells] = useState<
     Partial<Record<GlovePartKey, { row: number; col: number }>>
   >({})
+  const keyboardKey = GLOVE_PARTS.map((part) => {
+    const cell = keyboardCells[part.key] ?? { row: 0, col: 0 }
+    return `${part.key}:${cell.row}:${cell.col}`
+  }).join('|')
+  const interactive = onCellClick !== undefined
 
   useEffect(() => {
     let raf = 0
@@ -51,7 +57,7 @@ export function PartMatrixStrip({ title, live, focus, injected, hand, calibratio
       const focusKey = currentFocus
         ? `${currentFocus.part}:${currentFocus.row}:${currentFocus.col}`
         : ''
-      const drawKey = `${live.revision}|${overlay?.revision ?? ''}|${focusKey}`
+      const drawKey = `${live.revision}|${overlay?.revision ?? ''}|${focusKey}|${keyboardKey}`
       if (drawKey === lastDrawKey) return
       lastDrawKey = drawKey
       GLOVE_PARTS.forEach((spec, idx) => {
@@ -75,13 +81,18 @@ export function PartMatrixStrip({ title, live, focus, injected, hand, calibratio
               ctx.strokeStyle = FOCUS_COLOR
               ctx.strokeRect(x * CELL + 0.5, y * CELL + 0.5, CELL - 2, CELL - 2)
             }
+            const keyboardCell = keyboardCells[spec.key] ?? { row: 0, col: 0 }
+            if (interactive && keyboardCell.row === y && keyboardCell.col === x) {
+              ctx.strokeStyle = KEYBOARD_COLOR
+              ctx.strokeRect(x * CELL + 0.5, y * CELL + 0.5, CELL - 2, CELL - 2)
+            }
           }
         }
       })
     }
     tick()
     return () => cancelAnimationFrame(raf)
-  }, [live, hand, calibration])
+  }, [live, hand, calibration, interactive, keyboardKey])
 
   const handleCellClick = (spec: GlovePartSpec) => (ev: MouseEvent<HTMLCanvasElement>) => {
     if (!onCellClick) return

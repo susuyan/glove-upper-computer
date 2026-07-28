@@ -92,6 +92,8 @@ For zero calibration, put on the glove completely, open **Glove Calibrate / æ‰‹å
 
 Two CH340 adapters often expose no stable serial number. If both devices lack serial numbers, moving them between USB ports can change their operating-system paths and may require remapping left and right.
 
+Saved mappings keep their USB identity as well as their path. If an operating-system path is later reused by a device with conflicting serial, location, VID, or PID data, the host leaves the saved mapping unavailable instead of silently attaching the replacement. The setup panel shows the saved selector and the current same-path device separately so the operator can explicitly remap it. A legacy path-only selector may still follow the same path because it has no stable identity to contradict.
+
 ## Platform diagnostics
 
 ### Linux
@@ -112,7 +114,7 @@ The host has no authentication or TLS and controls local serial hardware. Treat 
 
 Browser control requests are guarded as follows:
 
-- WebSocket upgrades must have the same Origin as the request Host, or an Origin explicitly listed in `GLOVE_ALLOWED_ORIGINS`.
+- Every HTTP and WebSocket request first passes the Host policy below. WebSocket upgrades must then have the same Origin as the request Host, or an Origin explicitly listed in `GLOVE_ALLOWED_ORIGINS`.
 - Mapping and calibration reject a cross-origin browser request unless it carries `X-Glove-Control: 1`. The standalone Web UI sends this non-simple header; an ordinary cross-origin form cannot. No CORS middleware is enabled, so an untrusted browser origin cannot complete the required preflight.
 - Native tools and `curl` calls without an `Origin` header remain supported. This is intentional and is not authentication.
 
@@ -122,13 +124,15 @@ Set exact additional browser origins as a comma-separated list when a trusted re
 GLOVE_ALLOWED_ORIGINS=https://gloves.example.test,http://192.0.2.8:5173 scripts/start.sh
 ```
 
-For protection against DNS rebinding or forged `Host` headers, set the hostnames/IP addresses clients actually use. When omitted, any Host is accepted so first-run numeric LAN access keeps working:
+The default Host policy accepts IP literals (IPv4 or bracketed IPv6, with an optional port), `localhost`, and names below `.localhost`. It rejects other DNS hostnames, even when a malicious request supplies a matching Origin or `X-Glove-Control`. This keeps first-run numeric LAN access working without leaving the default vulnerable to DNS rebinding.
+
+Use `GLOVE_ALLOWED_HOSTS` to add trusted DNS names used by a reverse proxy or managed LAN deployment:
 
 ```bash
-GLOVE_ALLOWED_HOSTS=127.0.0.1,localhost,192.0.2.8 scripts/start.sh
+GLOVE_ALLOWED_HOSTS=glove-host.local,gloves.example.test scripts/start.sh
 ```
 
-`GLOVE_ALLOWED_HOSTS` values are host patterns, without a scheme or port. Include every reverse-proxy hostname and LAN address in use. The default trusted-LAN configuration remains susceptible to same-origin DNS rebinding if an attacker can make a victim browser reach the service through an attacker-controlled hostname; use a loopback bind or the explicit host allowlist to close that risk.
+`GLOVE_ALLOWED_HOSTS` is additive: the safe defaults above remain accepted. Values are exact hostnames or `*.example.test` wildcard patterns, without a scheme or port. A literal `*` explicitly accepts every Host and should only be used behind another trusted Host check. Include every reverse-proxy DNS name in use.
 
 `GLOVE_ALLOWED_ORIGINS` only permits the browser security check; it does not enable CORS and does not add authentication. A reverse proxy should preserve the real `Origin` header and authenticate clients before forwarding HTTP and WebSocket traffic.
 

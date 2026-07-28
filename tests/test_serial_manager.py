@@ -220,6 +220,30 @@ def test_resolve_falls_back_to_unique_location_when_serial_is_duplicated() -> No
     assert SerialManager._resolve(saved, current) == expected
 
 
+def test_resolve_does_not_reuse_path_when_stable_usb_identity_conflicts() -> None:
+    saved = PortIdentity(
+        path="COM7",
+        vid=0x1A86,
+        pid=0x7523,
+        description="Saved USB serial device",
+    )
+    replacement = PortIdentity(
+        path="COM7",
+        vid=0x1234,
+        pid=0x5678,
+        description="Other serial device",
+    )
+
+    assert SerialManager._resolve(saved, [replacement]) is None
+
+
+def test_resolve_allows_path_fallback_for_path_only_selector() -> None:
+    saved = PortIdentity(path="COM7", description="Legacy serial device")
+    replacement = port("COM7", "9-9", serial_number="replacement-device")
+
+    assert SerialManager._resolve(saved, [replacement]) == replacement
+
+
 def test_two_hands_resolving_to_same_path_reports_collision(tmp_path: Path) -> None:
     left_saved = port("COM7", "2-1", serial_number="shared")
     right_saved = port("COM8", "2-2", serial_number="shared")

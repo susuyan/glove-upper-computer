@@ -40,4 +40,20 @@ describe('PartMatrixStrip accessibility', () => {
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByRole('img', { name: 'Right hand Thumb tactile matrix' })).toBeTruthy()
   })
+
+  it('redraws a visible highlight at the keyboard-selected cell', () => {
+    const strokeRect = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(),
+      strokeRect,
+    } as unknown as CanvasRenderingContext2D)
+    render(<PartMatrixStrip title="Left hand" live={createEmptyLive()} onCellClick={vi.fn()} />)
+    const thumb = screen.getByRole('button', { name: /Left hand Thumb tactile matrix/ })
+    expect(strokeRect).toHaveBeenCalledWith(0.5, 0.5, 6, 6)
+    strokeRect.mockClear()
+
+    fireEvent.keyDown(thumb, { key: 'ArrowRight' })
+
+    expect(strokeRect).toHaveBeenCalledWith(8.5, 0.5, 6, 6)
+  })
 })

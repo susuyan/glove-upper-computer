@@ -133,6 +133,37 @@ describe('DeviceSetupPanel', () => {
     expect(saveDeviceMapping).toHaveBeenCalledWith({ left: saved, right: null })
   })
 
+  it('keeps a conflicting same-path saved identity separate from the current device', async () => {
+    const saved: PortIdentity = {
+      ...ports[0],
+      serial_number: null,
+      location: null,
+    }
+    const replacement: PortIdentity = {
+      ...ports[0],
+      vid: 0x1234,
+      pid: 0x5678,
+      serial_number: null,
+      location: null,
+      product: 'Replacement device',
+    }
+    const replaced = response('disconnected', 'unmapped')
+    replaced.mapping.left = saved
+    replaced.ports = [replacement, ports[1]]
+    vi.mocked(saveDeviceMapping).mockResolvedValue(replaced)
+
+    render(<DeviceSetupPanel devices={replaced} onDevicesChange={vi.fn()} onDone={vi.fn()} />)
+
+    const selector = screen.getByLabelText('Left hand')
+    expect(within(selector).getAllByRole('option')).toHaveLength(4)
+    expect(within(selector).getByRole('option', { name: /COM7.*saved.*unavailable/i })).toBeTruthy()
+    expect(within(selector).getByRole('option', { name: 'COM7 — Replacement device' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and test' }))
+
+    await screen.findByText('Mapping applied. Touch each glove to verify activity.')
+    expect(saveDeviceMapping).toHaveBeenCalledWith({ left: saved, right: null })
+  })
+
   it('shows the resolved active path without replacing the saved selector', () => {
     const saved = { ...ports[0], path: 'COM3' }
     const moved = response('online', 'unmapped')

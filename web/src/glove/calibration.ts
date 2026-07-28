@@ -28,9 +28,8 @@ export interface HandCalibration {
 }
 
 export const CALIBRATION_STORAGE_KEY = 'glove-upper-computer.haptics-calibration.v1'
-export const LEGACY_CALIBRATION_STORAGE_KEY = 'haptics.calibration.v4'
 
-type CalibrationStorage = Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'setItem'>>
+type CalibrationStorage = Pick<Storage, 'getItem'>
 
 export function defaultCalibration(): HandCalibration {
   const parts = defaultPartOrientations()
@@ -68,11 +67,8 @@ export function loadCalibration(storage: CalibrationStorage | null = defaultStor
   const fallback = defaultCalibration()
   if (!storage) return fallback
   try {
-    const current = storage.getItem(CALIBRATION_STORAGE_KEY)
-    const legacy = current ? null : storage.getItem(LEGACY_CALIBRATION_STORAGE_KEY)
-    const raw = current ?? legacy
+    const raw = storage.getItem(CALIBRATION_STORAGE_KEY)
     if (!raw) return fallback
-    if (legacy && storage.setItem) storage.setItem(CALIBRATION_STORAGE_KEY, legacy)
     const parsed = JSON.parse(raw) as Partial<HandCalibration>
     if (typeof parsed.leftColMirror === 'boolean') {
       fallback.leftColMirror = parsed.leftColMirror

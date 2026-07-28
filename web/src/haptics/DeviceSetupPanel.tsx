@@ -32,6 +32,17 @@ const STATE_LABELS: Record<HandRuntimeState['state'], string> = {
   error: 'Error',
 }
 
+const savedSelection = (hand: Hand) => `saved:${hand}`
+
+function selectionForHand(devices: DevicesResponse, hand: Hand): string {
+  const saved = devices.mapping[hand]
+  if (!saved) return ''
+  const samePath = devices.ports.find((port) => port.path === saved.path)
+  return samePath && stableIdentityConflicts(saved, samePath)
+    ? savedSelection(hand)
+    : saved.path
+}
+
 export function DeviceSetupPanel({
   devices,
   onDevicesChange,
@@ -41,8 +52,8 @@ export function DeviceSetupPanel({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const leftSelectRef = useRef<HTMLSelectElement>(null)
   const [draft, setDraft] = useState<Record<Hand, string>>({
-    left: devices.mapping.left?.path ?? '',
-    right: devices.mapping.right?.path ?? '',
+    left: selectionForHand(devices, 'left'),
+    right: selectionForHand(devices, 'right'),
   })
   const [saving, setSaving] = useState(false)
   const [hasSaved, setHasSaved] = useState(false)
@@ -65,22 +76,20 @@ export function DeviceSetupPanel({
     }
   }, [])
 
-  const savedPorts = (['left', 'right'] as const)
-    .map((hand) => devices.mapping[hand])
-    .filter((port): port is PortIdentity => port !== null)
-  const portForPath = (path: string): PortIdentity | null => (
-    devices.ports.find((port) => port.path === path)
-    ?? savedPorts.find((port) => port.path === path)
-    ?? null
-  )
+  const portForSelection = (hand: Hand, selection: string): PortIdentity | null => {
+    if (!selection) return null
+    if (selection === savedSelection(hand)) return devices.mapping[hand]
+    return devices.ports.find((port) => port.path === selection)
+      ?? (devices.mapping[hand]?.path === selection ? devices.mapping[hand] : null)
+  }
 
   const mapping: DeviceMapping = {
-    left: portForPath(draft.left),
-    right: portForPath(draft.right),
+    left: portForSelection('left', draft.left),
+    right: portForSelection('right', draft.right),
   }
 
   const connectAndTest = async () => {
-    if (draft.left && draft.left === draft.right) {
+    if (mapping.left && mapping.right && mapping.left.path === mapping.right.path) {
       setError('Choose a different port for each hand.')
       return
     }
@@ -91,8 +100,8 @@ export function DeviceSetupPanel({
       const next = await saveDeviceMapping(mapping)
       setHasSaved(true)
       setDraft({
-        left: next.mapping.left?.path ?? '',
-        right: next.mapping.right?.path ?? '',
+        left: selectionForHand(next, 'left'),
+        right: selectionForHand(next, 'right'),
       })
       setMessage('Mapping applied. Touch each glove to verify activity.')
       onDevicesChange(next)
@@ -145,12 +154,14 @@ export function DeviceSetupPanel({
         <div className="device-setup-hands">
           {(['left', 'right'] as const).map((hand) => {
             const otherHand = hand === 'left' ? 'right' : 'left'
-            const selectedPort = portForPath(draft[hand])
+            const selectedPort = portForSelection(hand, draft[hand])
             const runtime = devices.hands[hand]
             const savedPort = devices.mapping[hand]
-            const options = savedPort && !devices.ports.some((port) => port.path === savedPort.path)
-              ? [savedPort, ...devices.ports]
-              : devices.ports
+            const samePathPort = savedPort
+              ? devices.ports.find((port) => port.path === savedPort.path)
+              : undefined
+            const savedIsUnavailable = savedPort !== null
+              && (!samePathPort || stableIdentityConflicts(savedPort, samePathPort))
             return (
               <section className="device-hand" key={hand}>
                 <div className="device-hand-heading">
@@ -175,16 +186,18 @@ export function DeviceSetupPanel({
                   }}
                 >
                   <option value="">Not connected</option>
-                  {options.map((port) => (
+                  {savedIsUnavailable ? (
+                    <option value={samePathPort ? savedSelection(hand) : savedPort.path}>
+                      {portLabel(savedPort)} (saved · unavailable)
+                    </option>
+                  ) : null}
+                  {devices.ports.map((port) => (
                     <option
-                      key={port.path}
+                      key={`${port.path}:${port.serial_number ?? ''}:${port.location ?? ''}:${port.vid ?? ''}:${port.pid ?? ''}`}
                       value={port.path}
-                      disabled={draft[otherHand] === port.path}
+                      disabled={portForSelection(otherHand, draft[otherHand])?.path === port.path}
                     >
                       {portLabel(port)}
-                      {savedPort?.path === port.path && !devices.ports.some((item) => item.path === port.path)
-                        ? ' (saved · unavailable)'
-                        : ''}
                     </option>
                   ))}
                 </select>
@@ -233,6 +246,12 @@ function PortDetails({ port }: { port: PortIdentity }) {
 
 function portLabel(port: PortIdentity): string {
   return `${port.path} — ${port.product || port.description || 'Serial device'}`
+}
+
+function stableIdentityConflicts(saved: PortIdentity, current: PortIdentity): boolean {
+  return (['serial_number', 'location', 'vid', 'pid'] as const).some((field) => (
+    saved[field] !== null && current[field] !== null && saved[field] !== current[field]
+  ))
 }
 
 function formatUsbId(value: number): string {

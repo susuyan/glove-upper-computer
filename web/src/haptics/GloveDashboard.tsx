@@ -213,6 +213,7 @@ export function GloveDashboard({
   }
 
   const toggleHandRenderSwap = () => {
+    setActivityHistory((current) => swapHandValues(current))
     setHandsSwapped((current) => {
       const next = !current
       saveHandRenderSwap(next)

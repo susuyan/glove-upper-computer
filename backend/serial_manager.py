@@ -323,7 +323,19 @@ class SerialManager:
             if len(matches) == 1:
                 return matches[0]
         matches = [item for item in current if item.path == saved.path]
-        return matches[0] if len(matches) == 1 else None
+        if len(matches) != 1 or SerialManager._identity_conflicts(saved, matches[0]):
+            return None
+        return matches[0]
+
+    @staticmethod
+    def _identity_conflicts(saved: PortIdentity, current: PortIdentity) -> bool:
+        stable_fields = ("serial_number", "location", "vid", "pid")
+        return any(
+            getattr(saved, field) is not None
+            and getattr(current, field) is not None
+            and getattr(saved, field) != getattr(current, field)
+            for field in stable_fields
+        )
 
     def _claim_path(self, hand: Hand, worker: Worker, path: str) -> bool:
         with self._lock:

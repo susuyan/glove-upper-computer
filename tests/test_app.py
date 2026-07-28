@@ -57,6 +57,11 @@ def fake_manager() -> FakeSerialManager:
     return FakeSerialManager()
 
 
+@pytest.fixture(autouse=True)
+def allow_starlette_test_client_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GLOVE_ALLOWED_HOSTS", "testserver")
+
+
 def test_health_contract() -> None:
     client = TestClient(create_app())
     response = client.get("/api/health")
@@ -359,12 +364,79 @@ def test_explicit_allowed_hosts_blocks_dns_rebinding_host(
     assert blocked.status_code == 400
 
 
+@pytest.mark.parametrize(
+    ("host", "origin"),
+    [
+        ("localhost:18780", "http://localhost:18780"),
+        ("192.0.2.8:18780", "http://192.0.2.8:18780"),
+        ("[2001:db8::8]:18780", "http://[2001:db8::8]:18780"),
+    ],
+)
+def test_default_host_policy_accepts_loopback_names_and_ip_literals(
+    fake_manager: FakeSerialManager,
+    host: str,
+    origin: str,
+) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        response = client.put(
+            "/api/devices/mapping",
+            json={"left": None, "right": None},
+            headers={"host": host, "origin": origin},
+        )
+
+    assert response.status_code == 200
+
+
+def test_default_host_policy_rejects_matching_dns_rebinding_origin_even_with_control_header(
+    fake_manager: FakeSerialManager,
+) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        response = client.put(
+            "/api/devices/mapping",
+            json={"left": None, "right": None},
+            headers={
+                "host": "attacker.example",
+                "origin": "http://attacker.example",
+                "x-glove-control": "1",
+            },
+        )
+
+    assert response.status_code == 400
+
+
+def test_configured_allowed_hosts_adds_dns_names_without_disabling_ip_literals(
+    fake_manager: FakeSerialManager,
+) -> None:
+    app = create_app(serial_manager=fake_manager, allowed_hosts={"glove-host.local"})
+    with TestClient(app) as client:
+        explicit = client.get("/api/health", headers={"host": "glove-host.local"})
+        numeric = client.get("/api/health", headers={"host": "192.0.2.8:18780"})
+
+    assert explicit.status_code == 200
+    assert numeric.status_code == 200
+
+
 def test_websocket_rejects_cross_origin_browser(fake_manager: FakeSerialManager) -> None:
     with TestClient(create_app(serial_manager=fake_manager)) as client:
         with pytest.raises(Exception):
             with client.websocket_connect(
                 "/ws/gloves",
                 headers={"origin": "https://attacker.example"},
+            ):
+                pass
+
+
+def test_websocket_rejects_matching_origin_for_untrusted_dns_host(
+    fake_manager: FakeSerialManager,
+) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        with pytest.raises(Exception):
+            with client.websocket_connect(
+                "/ws/gloves",
+                headers={
+                    "host": "attacker.example",
+                    "origin": "http://attacker.example",
+                },
             ):
                 pass
 
