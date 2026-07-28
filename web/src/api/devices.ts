@@ -46,8 +46,6 @@ export interface CalibrationResponse {
 
 export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
-const HANDS: Hand[] = ['left', 'right']
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -66,6 +64,14 @@ function isHandState(value: unknown): value is HandState {
     || value === 'online'
     || value === 'disconnected'
     || value === 'error'
+}
+
+function isHand(value: string): value is Hand {
+  return value === 'left' || value === 'right'
+}
+
+function isNonNegativeFiniteInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0
 }
 
 function parsePortIdentity(value: unknown): PortIdentity | null {
@@ -142,19 +148,38 @@ function parseDevicesResponse(value: unknown): DevicesResponse | null {
 
 function parseCalibrationResponse(value: unknown): CalibrationResponse | null {
   if (!isRecord(value) || typeof value.ok !== 'boolean' || !isRecord(value.hands)) return null
+  const entries = Object.entries(value.hands)
+  if (entries.length === 0) return null
+
   const hands: Partial<Record<Hand, CalibrationHandResult>> = {}
-  for (const hand of HANDS) {
-    const result = value.hands[hand]
-    if (result === undefined) continue
-    if (!isRecord(result) || typeof result.ok !== 'boolean') return null
-    if (result.bytes !== undefined && typeof result.bytes !== 'number') return null
-    if (result.error !== undefined && typeof result.error !== 'string') return null
-    hands[hand] = {
-      ok: result.ok,
-      ...(result.bytes === undefined ? {} : { bytes: result.bytes }),
-      ...(result.error === undefined ? {} : { error: result.error }),
+  let hasFailure = false
+  for (const [handName, result] of entries) {
+    if (!isHand(handName) || !isRecord(result) || typeof result.ok !== 'boolean') return null
+
+    const bytes = result.bytes
+    const error = result.error
+    if (result.ok) {
+      if (!isNonNegativeFiniteInteger(bytes) || error !== undefined) return null
+      hands[handName] = { ok: true, bytes }
+      continue
+    }
+
+    const hasBytes = bytes !== undefined
+    const hasError = error !== undefined
+    if ((hasBytes && !isNonNegativeFiniteInteger(bytes))
+      || (hasError && (typeof error !== 'string' || error.trim().length === 0))
+      || (!hasBytes && !hasError)) {
+      return null
+    }
+    hasFailure = true
+    hands[handName] = {
+      ok: false,
+      ...(hasBytes ? { bytes } : {}),
+      ...(hasError ? { error } : {}),
     }
   }
+
+  if ((value.ok && hasFailure) || (!value.ok && !hasFailure)) return null
   return { ok: value.ok, hands }
 }
 

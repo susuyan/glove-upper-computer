@@ -88,11 +88,16 @@ describe('device API', () => {
     await expect(loadDevices(fetcher)).rejects.toThrow('Invalid devices response')
   })
 
-  it.each([200, 207])('accepts a partial calibration result with HTTP %i', async (status) => {
-    const response = {
-      ok: status === 200,
-      hands: { left: { ok: true, bytes: 12 } },
-    }
+  it.each([
+    [200, { ok: true, hands: { left: { ok: true, bytes: 12 } } }],
+    [207, {
+      ok: false,
+      hands: {
+        left: { ok: true, bytes: 12 },
+        right: { ok: false, bytes: 3 },
+      },
+    }],
+  ])('accepts a valid calibration result with HTTP %i', async (status, response) => {
     const fetcher = vi.fn().mockResolvedValue(jsonResponse(response, status))
 
     await expect(calibrateZero(fetcher)).resolves.toEqual(response)
@@ -107,8 +112,44 @@ describe('device API', () => {
     await expect(calibrateZero(fetcher)).rejects.toThrow('Calibration failed')
   })
 
-  it('rejects malformed calibration JSON', async () => {
-    const fetcher = vi.fn().mockResolvedValue(jsonResponse({ ok: true, hands: { left: {} } }))
+  it.each([200, 207])('rejects empty calibration hands with HTTP %i', async (status) => {
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse({ ok: false, hands: {} }, status))
+
+    await expect(calibrateZero(fetcher)).rejects.toThrow('Invalid calibration response')
+  })
+
+  it('rejects calibration results for unknown hands', async () => {
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse({
+      ok: true,
+      hands: {
+        left: { ok: true, bytes: 12 },
+        center: { ok: true, bytes: 12 },
+      },
+    }))
+
+    await expect(calibrateZero(fetcher)).rejects.toThrow('Invalid calibration response')
+  })
+
+  it.each([
+    [true, null],
+    [true, { ok: true }],
+    [true, { ok: true, bytes: -1 }],
+    [true, { ok: true, bytes: 1.5 }],
+    [true, { ok: true, bytes: 12, error: 'unexpected' }],
+    [false, { ok: false }],
+    [false, { ok: false, error: '' }],
+    [false, { ok: false, bytes: -1 }],
+  ])('rejects calibration hand results with invalid fields: %o', async (ok, handResult) => {
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse({ ok, hands: { left: handResult } }))
+
+    await expect(calibrateZero(fetcher)).rejects.toThrow('Invalid calibration response')
+  })
+
+  it.each([
+    { ok: true, hands: { left: { ok: false, error: 'offline' } } },
+    { ok: false, hands: { left: { ok: true, bytes: 12 } } },
+  ])('rejects contradictory overall calibration outcomes: %o', async (response) => {
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse(response))
 
     await expect(calibrateZero(fetcher)).rejects.toThrow('Invalid calibration response')
   })
