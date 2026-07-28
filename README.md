@@ -16,7 +16,7 @@ This is a live-only system. It does not persist or replay sensor frames. Host-si
 
 ## Install
 
-Requirements are Python 3.11 or newer, Node.js, and pnpm.
+Requirements are Python 3.11 or newer, Node.js 22.12 or newer, and pnpm 10.14.0.
 
 ```bash
 python3 -m venv .venv
@@ -137,6 +137,8 @@ GLOVE_ALLOWED_HOSTS=glove-host.local,gloves.example.test scripts/start.sh
 `GLOVE_ALLOWED_ORIGINS` only permits the browser security check; it does not enable CORS and does not add authentication. A reverse proxy should preserve the real `Origin` header and authenticate clients before forwarding HTTP and WebSocket traffic.
 
 ## Verification
+
+The `Ubuntu` workflow in `.github/workflows/ubuntu.yml` is configured to verify Ubuntu 24.04 with Python 3.12, Node 22, and pnpm 10.14.0 whenever it runs after the repository is pushed. It covers dependency installation, backend and Web tests, the production build, `start.sh`, HTTP/SPA/static routing, and a same-origin WebSocket handshake. The workflow has not yet run on a GitHub-hosted x64 runner because this repository has no remote; the same software and launcher matrix passed locally in a clean Ubuntu 24.04 arm64 container. Neither environment replaces physical CH340/glove, `dialout`/udev, or long-duration hardware acceptance.
 
 ```bash
 .venv/bin/python -m pytest -v

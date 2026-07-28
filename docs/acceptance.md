@@ -2,7 +2,7 @@
 
 Date: 2026-07-28  
 Project revision before this record: `0aba8cb`  
-Execution host: macOS 26.5.2 (25F84), Apple Silicon (`arm64`)
+Execution hosts: macOS 26.5.2 (25F84), Apple Silicon (`arm64`); Ubuntu 24.04 (`arm64`) in Docker Desktop's Linux VM
 
 Status meanings:
 
@@ -30,6 +30,10 @@ Status meanings:
 | `start.ps1` static review | Passed | Manual static inspection confirmed project-root resolution via `$PSScriptRoot`, prerequisite checks, environment overrides/defaults, quoted paths, location restoration, uvicorn invocation, and exit-code propagation. |
 | `start.ps1` PowerShell parser/runtime | Not run | `pwsh` is unavailable on this host. Static inspection is not recorded as Windows execution. |
 | `start.sh` shellcheck | Not run | `shellcheck` is unavailable on this host; POSIX shell syntax and runtime startup were exercised separately. |
+| Ubuntu 24.04 clean install and backend suite | Passed | Fresh `ubuntu:24.04` container installed Python 3.12, created `.venv`, installed `.[dev]`, and passed 59 backend tests. |
+| Ubuntu 24.04 Web install, tests, and build | Passed | Node 22.23.1 and pnpm 10.14.0 installed the frozen lockfile; 29 files / 165 tests passed and the production build completed with the known non-fatal chunk warning. |
+| Ubuntu 24.04 production launcher smoke | Passed | From external cwd `/tmp`, `start.sh` served health, devices, root SPA, navigation fallback, GLB, and the expected missing-asset 404; a same-origin WebSocket handshake was accepted and the container exited without a remaining product process. |
+| Ubuntu CI workflow configuration | Not run | `.github/workflows/ubuntu.yml` pins Ubuntu 24.04, Python 3.12, Node 22, and pnpm 10.14.0. Its YAML and exact launcher smoke block were validated locally, but no GitHub-hosted run exists because this repository has no remote. |
 
 ## Physical-host acceptance matrix
 
@@ -50,7 +54,8 @@ No tactile glove or CH340 glove adapter was attached. The serial enumeration ret
 | Per-hand zero calibration | Not run | Real gloves unavailable. Automated 200/207/409 per-hand API contract tests passed, but physical calibration was not exercised. |
 | Remote LAN access | Not run | No second LAN client was used. Loopback production access passed only. |
 | 30-minute memory/responsiveness observation | Not run | Long-duration browser and hardware session was not executed. |
-| Linux launcher and hardware acceptance | Not run | Linux environment unavailable. |
+| Ubuntu 24.04 software and launcher acceptance | Passed | Clean arm64 container install, tests, build, external-cwd launcher, HTTP/SPA/static boundaries, and WebSocket handshake passed. |
+| Linux glove/serial/udev acceptance | Not run | The Ubuntu container had no CH340 or tactile glove passthrough; serial permissions, `dialout`/udev behavior, physical reconnect, and frame-rate stability remain untested. |
 | Windows launcher and hardware acceptance | Not run | Windows and PowerShell environments unavailable. |
 
 ## Remaining acceptance work
@@ -61,6 +66,6 @@ Before a hardware release, repeat the physical-host matrix on each supported ope
 
 The final review hardening pass adds browser-origin and optional Host allowlist enforcement, collision-safe serial identity resolution, disconnected-selector preservation, explicit stream diagnostics, mobile alignment close/focus behavior, and keyboard-accessible calibration matrices. The automated evidence and production probes for this addendum are recorded in `.superpowers/sdd/task-11-report.md`.
 
-The environment limits above remain unchanged: no real glove/CH340 hardware, Linux host, Windows/PowerShell runtime, remote LAN peer, interactive browser walkthrough, or 30-minute hardware session was available. Security probes validate the HTTP/WebSocket policy locally; they do not turn the unauthenticated trusted-LAN service into an internet-facing service.
+The remaining environment limits are: no real glove/CH340 hardware on Ubuntu or macOS, no Windows/PowerShell runtime, no remote LAN peer, no interactive browser walkthrough, and no 30-minute hardware session. Ubuntu software and launcher behavior is verified in a clean container; that does not replace physical Linux serial, permissions, or udev acceptance. Security probes validate the HTTP/WebSocket policy locally; they do not turn the unauthenticated trusted-LAN service into an internet-facing service.
 
 Fresh post-review evidence: the backend suite passed 59 tests, the Web suite passed 165 tests across 29 files, and the production build completed with the known non-fatal chunk-size warning. A live Vite proxy check passed for health, mapping mutation, and WebSocket upgrade. Production probes confirmed that the safe default accepts localhost and numeric IP Hosts, rejects an attacker-controlled DNS Host for HTTP and WebSocket even with matching Origin/control header, and accepts an explicitly configured DNS Host without disabling numeric-IP access. Path-reuse identity conflicts, dynamic saved/current selector separation, explicit replacement selection, standalone-only calibration storage, swapped activity history, and keyboard-cell drawing have regression coverage. Source/bundle exclusion scans, extracted-asset hashes, shell syntax, diff whitespace, and listener cleanup also passed.
