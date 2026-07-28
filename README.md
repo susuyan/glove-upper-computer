@@ -92,7 +92,7 @@ For zero calibration, put on the glove completely, open **Glove Calibrate / æ‰‹å
 
 Two CH340 adapters often expose no stable serial number. If both devices lack serial numbers, moving them between USB ports can change their operating-system paths and may require remapping left and right.
 
-Saved mappings keep their USB identity as well as their path. If an operating-system path is later reused by a device with conflicting serial, location, VID, or PID data, the host leaves the saved mapping unavailable instead of silently attaching the replacement. The setup panel shows the saved selector and the current same-path device separately so the operator can explicitly remap it. A legacy path-only selector may still follow the same path because it has no stable identity to contradict.
+Saved mappings keep their USB identity as well as their path. If an operating-system path is later reused by a device with conflicting serial, location, VID, or PID data, the host leaves the saved mapping unavailable instead of silently attaching the replacement. The setup panel keeps an identity snapshot while it is open, so discovery polling cannot silently change the draft; it shows the saved selector and the current same-path device separately and switches only when the operator explicitly selects the replacement. A legacy path-only selector may still follow the same path because it has no stable identity to contradict.
 
 ## Platform diagnostics
 

@@ -164,6 +164,66 @@ describe('DeviceSetupPanel', () => {
     expect(saveDeviceMapping).toHaveBeenCalledWith({ left: saved, right: null })
   })
 
+  it('keeps the original saved identity when a matching path is replaced after opening', async () => {
+    const saved = ports[0]
+    const initial = savedResponse(saved, null)
+    const replacement: PortIdentity = {
+      ...saved,
+      vid: 0x1234,
+      pid: 0x5678,
+      serial_number: 'REPLACEMENT-007',
+      product: 'Replacement device',
+    }
+    const replaced = { ...initial, ports: [replacement, ports[1]] }
+    vi.mocked(saveDeviceMapping).mockResolvedValue(replaced)
+    const { rerender } = render(
+      <DeviceSetupPanel devices={initial} onDevicesChange={vi.fn()} onDone={vi.fn()} />,
+    )
+
+    rerender(<DeviceSetupPanel devices={replaced} onDevicesChange={vi.fn()} onDone={vi.fn()} />)
+
+    const selector = screen.getByLabelText('Left hand')
+    const savedOption = within(selector).getByRole('option', { name: /COM7.*saved.*unavailable/i })
+    expect((savedOption as HTMLOptionElement).selected).toBe(true)
+    expect(within(selector).getByRole('option', { name: 'COM7 — Replacement device' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and test' }))
+
+    await screen.findByText('Mapping applied. Touch each glove to verify activity.')
+    expect(saveDeviceMapping).toHaveBeenCalledWith({ left: saved, right: null })
+  })
+
+  it('uses a same-path replacement identity only after the operator selects it', async () => {
+    const saved = ports[0]
+    const initial = savedResponse(saved, null)
+    const replacement: PortIdentity = {
+      ...saved,
+      vid: 0x1234,
+      pid: 0x5678,
+      serial_number: 'REPLACEMENT-007',
+      product: 'Replacement device',
+    }
+    const replaced = { ...initial, ports: [replacement, ports[1]] }
+    vi.mocked(saveDeviceMapping).mockResolvedValue({
+      ...replaced,
+      mapping: { left: replacement, right: null },
+    })
+    const { rerender } = render(
+      <DeviceSetupPanel devices={initial} onDevicesChange={vi.fn()} onDone={vi.fn()} />,
+    )
+    rerender(<DeviceSetupPanel devices={replaced} onDevicesChange={vi.fn()} onDone={vi.fn()} />)
+    const selector = screen.getByLabelText('Left hand')
+    const replacementOption = within(selector).getByRole(
+      'option',
+      { name: 'COM7 — Replacement device' },
+    ) as HTMLOptionElement
+
+    fireEvent.change(selector, { target: { value: replacementOption.value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and test' }))
+
+    await screen.findByText('Mapping applied. Touch each glove to verify activity.')
+    expect(saveDeviceMapping).toHaveBeenCalledWith({ left: replacement, right: null })
+  })
+
   it('shows the resolved active path without replacing the saved selector', () => {
     const saved = { ...ports[0], path: 'COM3' }
     const moved = response('online', 'unmapped')
