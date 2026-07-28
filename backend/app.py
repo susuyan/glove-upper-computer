@@ -1,17 +1,115 @@
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import AsyncIterator
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .config_store import ConfigStore
+from .fanout import BinaryFanout
+from .schemas import DeviceMapping, DevicesResponse
+from .serial_backend import PySerialBackend
+from .serial_manager import SerialManager
 
-def create_app(*, web_dist: Path | None = None) -> FastAPI:
-    app = FastAPI(title="Glove Upper Computer", version="0.1.0")
+
+DEFAULT_CONFIG_PATH = Path.home() / ".glove-upper-computer" / "config.json"
+
+
+def create_app(
+    *,
+    web_dist: Path | None = None,
+    config_path: Path | None = None,
+    serial_manager: SerialManager | None = None,
+) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        loop = asyncio.get_running_loop()
+        fanout = BinaryFanout(loop=loop)
+        manager = serial_manager
+        if manager is None:
+            manager = SerialManager(
+                backend=PySerialBackend(),
+                config_store=ConfigStore(config_path or DEFAULT_CONFIG_PATH),
+                publish=fanout.publish_from_thread,
+            )
+        else:
+            manager.publish = fanout.publish_from_thread
+        app.state.serial_manager = manager
+        app.state.fanout = fanout
+        try:
+            manager.start()
+            yield
+        finally:
+            manager.stop()
+
+    app = FastAPI(title="Glove Upper Computer", version="0.1.0", lifespan=lifespan)
     resolved_web_dist = web_dist or Path(__file__).resolve().parents[1] / "web" / "dist"
 
     @app.get("/api/health")
     def health() -> dict[str, object]:
         return {"ok": True, "service": "glove-upper-computer"}
+
+    @app.get("/api/devices", response_model=DevicesResponse)
+    def devices() -> DevicesResponse:
+        return app.state.serial_manager.devices()
+
+    @app.put("/api/devices/mapping", response_model=DevicesResponse)
+    def update_mapping(mapping: DeviceMapping) -> DevicesResponse:
+        app.state.serial_manager.update_mapping(mapping)
+        return app.state.serial_manager.devices()
+
+    @app.post("/api/calibration/zero")
+    def calibrate_zero() -> JSONResponse:
+        hands = app.state.serial_manager.calibrate_zero()
+        succeeded = sum(result.get("ok") is True for result in hands.values())
+        if hands and succeeded == len(hands):
+            status_code = 200
+        elif succeeded:
+            status_code = 207
+        else:
+            status_code = 409
+        return JSONResponse(
+            status_code=status_code,
+            content={"ok": status_code == 200, "hands": hands},
+        )
+
+    @app.websocket("/ws/gloves")
+    async def gloves(websocket: WebSocket) -> None:
+        async with app.state.fanout.subscribe() as queue:
+            await websocket.accept()
+
+            async def send_messages() -> None:
+                while True:
+                    await websocket.send_bytes(await queue.get())
+
+            sender = asyncio.create_task(send_messages())
+            handler = asyncio.current_task()
+            if handler is None:
+                raise RuntimeError("WebSocket handler is not running in a task")
+
+            def wake_receiver(completed: asyncio.Task[None]) -> None:
+                if not handler.done():
+                    handler.cancel()
+
+            sender.add_done_callback(wake_receiver)
+            try:
+                while True:
+                    if (await websocket.receive())["type"] == "websocket.disconnect":
+                        return
+            except asyncio.CancelledError:
+                if not sender.done() or sender.cancelled():
+                    raise
+                handler.uncancel()
+                try:
+                    sender.result()
+                except WebSocketDisconnect:
+                    return
+            finally:
+                sender.remove_done_callback(wake_receiver)
+                sender.cancel()
+                await asyncio.gather(sender, return_exceptions=True)
 
     if resolved_web_dist.is_dir():
         resolved_web_dist = resolved_web_dist.resolve()

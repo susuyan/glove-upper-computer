@@ -1,8 +1,59 @@
+import asyncio
 from pathlib import Path
+from typing import Callable
 
+import pytest
+from fastapi import WebSocket
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
+from backend.fanout import BinaryFanout
+from backend.schemas import DeviceMapping, DevicesResponse, HandRuntimeState, PortIdentity
+
+
+class FakeSerialManager:
+    def __init__(self) -> None:
+        self.mapping = DeviceMapping(
+            left=PortIdentity(path="COM1", description="CH340"),
+            right=PortIdentity(path="COM2", description="CH340"),
+        )
+        self.calibration_results: dict[str, dict[str, object]] = {
+            "left": {"ok": True, "bytes": 12},
+            "right": {"ok": False, "error": "serial port not connected"},
+        }
+        self.publish: Callable[[bytes], None] = lambda message: None
+        self.start_count = 0
+        self.stop_count = 0
+
+    def start(self) -> None:
+        self.start_count += 1
+
+    def stop(self) -> None:
+        self.stop_count += 1
+
+    def devices(self) -> DevicesResponse:
+        return DevicesResponse(
+            ports=[
+                PortIdentity(path="COM7", description="CH340"),
+                PortIdentity(path="COM8", description="CH340"),
+            ],
+            mapping=self.mapping,
+            hands={
+                "left": HandRuntimeState(hand="left", state="online", active_path="COM7"),
+                "right": HandRuntimeState(hand="right", state="disconnected"),
+            },
+        )
+
+    def update_mapping(self, mapping: DeviceMapping) -> None:
+        self.mapping = mapping
+
+    def calibrate_zero(self) -> dict[str, dict[str, object]]:
+        return self.calibration_results
+
+
+@pytest.fixture
+def fake_manager() -> FakeSerialManager:
+    return FakeSerialManager()
 
 
 def test_health_contract() -> None:
@@ -32,3 +83,195 @@ def test_spa_does_not_serve_files_outside_web_build(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert response.text == "<main>safe</main>"
     assert "not for the web" not in response.text
+
+
+def test_injected_manager_lifecycle_and_devices_contract(
+    fake_manager: FakeSerialManager,
+) -> None:
+    assert fake_manager.start_count == 0
+
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        assert fake_manager.start_count == 1
+        response = client.get("/api/devices")
+        assert response.status_code == 200
+        assert response.json()["ports"][0] == {
+            "path": "COM7",
+            "vid": None,
+            "pid": None,
+            "serial_number": None,
+            "location": None,
+            "manufacturer": None,
+            "product": None,
+            "description": "CH340",
+        }
+
+    assert fake_manager.stop_count == 1
+
+
+def test_start_failure_still_stops_injected_manager(
+    fake_manager: FakeSerialManager,
+) -> None:
+    def fail_start() -> None:
+        fake_manager.start_count += 1
+        raise RuntimeError("start failed")
+
+    fake_manager.start = fail_start  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="start failed"):
+        with TestClient(create_app(serial_manager=fake_manager)):
+            pass
+
+    assert fake_manager.start_count == 1
+    assert fake_manager.stop_count == 1
+
+
+def test_mapping_and_calibration_contract(fake_manager: FakeSerialManager) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        mapping = {
+            "left": {"path": "COM7", "description": "CH340"},
+            "right": {"path": "COM8", "description": "CH340"},
+        }
+        response = client.put("/api/devices/mapping", json=mapping)
+        assert response.status_code == 200
+        assert fake_manager.mapping.left is not None
+        assert fake_manager.mapping.left.path == "COM7"
+
+        calibration = client.post("/api/calibration/zero")
+        assert calibration.status_code == 207
+        assert calibration.json() == {
+            "ok": False,
+            "hands": {
+                "left": {"ok": True, "bytes": 12},
+                "right": {"ok": False, "error": "serial port not connected"},
+            },
+        }
+
+
+@pytest.mark.parametrize(
+    ("results", "expected_status", "expected_ok"),
+    [
+        ({"left": {"ok": True}}, 200, True),
+        ({"left": {"ok": False, "error": "offline"}}, 409, False),
+        ({}, 409, False),
+    ],
+)
+def test_calibration_status_reflects_mapped_hand_results(
+    fake_manager: FakeSerialManager,
+    results: dict[str, dict[str, object]],
+    expected_status: int,
+    expected_ok: bool,
+) -> None:
+    fake_manager.calibration_results = results
+
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        response = client.post("/api/calibration/zero")
+
+    assert response.status_code == expected_status
+    assert response.json() == {"ok": expected_ok, "hands": results}
+
+
+def test_websocket_forwards_exact_binary_payload(fake_manager: FakeSerialManager) -> None:
+    with TestClient(create_app(serial_manager=fake_manager)) as client:
+        with client.websocket_connect("/ws/gloves") as websocket:
+            fake_manager.publish(b"\x01abc")
+            assert websocket.receive_bytes() == b"\x01abc"
+
+
+async def test_idle_websocket_disconnect_removes_subscriber(
+    fake_manager: FakeSerialManager,
+) -> None:
+    app = create_app(serial_manager=fake_manager)
+    fanout = BinaryFanout(loop=asyncio.get_running_loop())
+    app.state.fanout = fanout
+    route = next(route for route in app.routes if route.path == "/ws/gloves")
+    incoming: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+    accepted = asyncio.Event()
+
+    async def receive() -> dict[str, object]:
+        return await incoming.get()
+
+    async def send(message: dict[str, object]) -> None:
+        if message["type"] == "websocket.accept":
+            accepted.set()
+
+    await incoming.put({"type": "websocket.connect"})
+    websocket = WebSocket(
+        {
+            "type": "websocket",
+            "asgi": {"version": "3.0"},
+            "scheme": "ws",
+            "path": "/ws/gloves",
+            "raw_path": b"/ws/gloves",
+            "query_string": b"",
+            "headers": [],
+            "client": ("testclient", 50000),
+            "server": ("testserver", 80),
+            "subprotocols": [],
+            "state": {},
+        },
+        receive=receive,
+        send=send,
+    )
+    handler_task = asyncio.create_task(route.endpoint(websocket))  # type: ignore[attr-defined]
+    try:
+        await asyncio.wait_for(accepted.wait(), timeout=1)
+        assert len(fanout.subscribers) == 1
+        await incoming.put({"type": "websocket.disconnect", "code": 1000})
+        await asyncio.wait_for(asyncio.shield(handler_task), timeout=0.1)
+    finally:
+        if not handler_task.done():
+            handler_task.cancel()
+        await asyncio.gather(handler_task, return_exceptions=True)
+
+    assert not fanout.subscribers
+
+
+async def test_websocket_send_failure_removes_subscriber(
+    fake_manager: FakeSerialManager,
+) -> None:
+    app = create_app(serial_manager=fake_manager)
+    fanout = BinaryFanout(loop=asyncio.get_running_loop())
+    app.state.fanout = fanout
+    route = next(route for route in app.routes if route.path == "/ws/gloves")
+    incoming: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+    accepted = asyncio.Event()
+
+    async def receive() -> dict[str, object]:
+        return await incoming.get()
+
+    async def send(message: dict[str, object]) -> None:
+        if message["type"] == "websocket.accept":
+            accepted.set()
+        elif message["type"] == "websocket.send":
+            raise RuntimeError("send failed")
+
+    await incoming.put({"type": "websocket.connect"})
+    websocket = WebSocket(
+        {
+            "type": "websocket",
+            "asgi": {"version": "3.0"},
+            "scheme": "ws",
+            "path": "/ws/gloves",
+            "raw_path": b"/ws/gloves",
+            "query_string": b"",
+            "headers": [],
+            "client": ("testclient", 50000),
+            "server": ("testserver", 80),
+            "subprotocols": [],
+            "state": {},
+        },
+        receive=receive,
+        send=send,
+    )
+    handler_task = asyncio.create_task(route.endpoint(websocket))  # type: ignore[attr-defined]
+    try:
+        await asyncio.wait_for(accepted.wait(), timeout=1)
+        fanout.publish_from_thread(b"payload")
+        with pytest.raises(RuntimeError, match="send failed"):
+            await asyncio.wait_for(asyncio.shield(handler_task), timeout=0.1)
+    finally:
+        if not handler_task.done():
+            handler_task.cancel()
+        await asyncio.gather(handler_task, return_exceptions=True)
+
+    assert not fanout.subscribers
