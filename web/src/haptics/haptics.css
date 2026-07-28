@@ -1,0 +1,683 @@
+.panel-icon-button {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  place-items: center;
+  color: rgba(238, 241, 250, 0.66);
+}
+
+.panel-icon-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.panel-icon-button:hover:not(:disabled),
+.panel-icon-button.active {
+  color: #eef1fa;
+  background: rgba(111, 102, 255, 0.13);
+}
+
+.glove-dashboard {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.glove-dashboard-header {
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 22px 11px;
+  border-bottom: 1px solid rgba(37, 48, 71, 0.72);
+}
+
+.glove-dashboard-header h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.glove-dashboard-header small {
+  display: block;
+  margin-top: 4px;
+  color: rgba(238, 241, 250, 0.42);
+  font: 10px/1.4 "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.glove-dashboard-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.glove-dashboard-stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.glove-dashboard-stage::before,
+.glove-dashboard-stage::after {
+  position: absolute;
+  z-index: 1;
+  width: 36px;
+  height: 36px;
+  border-color: rgba(34, 211, 238, 0.2);
+  pointer-events: none;
+  content: "";
+}
+
+.glove-dashboard-stage::before {
+  top: 18px;
+  left: 20px;
+  border-top: 1px solid;
+  border-left: 1px solid;
+}
+
+.glove-dashboard-stage::after {
+  right: 20px;
+  bottom: 18px;
+  border-right: 1px solid;
+  border-bottom: 1px solid;
+}
+
+.haptics-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.haptics-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.live-preview-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 5px;
+  color: var(--alert);
+  text-align: center;
+}
+
+.live-preview-fallback span {
+  color: rgba(238, 241, 250, 0.52);
+  font-size: 12px;
+}
+
+.haptics-tooltip {
+  position: absolute;
+  z-index: 4;
+  max-width: 220px;
+  padding: 7px 9px;
+  border: 1px solid rgba(34, 211, 238, 0.36);
+  border-radius: 3px;
+  background: rgba(8, 11, 18, 0.94);
+  color: #eef1fa;
+  font: 11px/1.45 "SFMono-Regular", Consolas, monospace;
+  pointer-events: none;
+}
+
+.haptics-tooltip[hidden] {
+  display: none;
+}
+
+.glove-dashboard-status {
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(190px, 0.7fr) minmax(360px, 1.5fr) auto minmax(130px, 0.6fr) minmax(120px, 0.5fr);
+  align-items: center;
+  gap: 18px;
+  padding: 12px 22px 14px;
+  border-top: 1px solid var(--trace);
+  background: rgba(8, 11, 18, 0.94);
+}
+
+.glove-dashboard-status > header {
+  min-width: 0;
+}
+
+.glove-dashboard-status > header strong {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+}
+
+.glove-dashboard-status > header span,
+.glove-dashboard-status label {
+  color: rgba(238, 241, 250, 0.46);
+  font: 10px/1.5 "SFMono-Regular", Consolas, monospace;
+}
+
+.glove-dashboard-hand-statuses {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.glove-dashboard-hand-statuses article {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.glove-dashboard-hand-statuses article > span {
+  color: rgba(238, 241, 250, 0.48);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.glove-dashboard-hand-statuses strong {
+  font: 600 12px/1.2 "SFMono-Regular", Consolas, monospace;
+  color: var(--touch);
+}
+
+.glove-dashboard-hand-statuses small {
+  color: rgba(238, 241, 250, 0.4);
+  font: 9px/1.2 "SFMono-Regular", Consolas, monospace;
+}
+
+.glove-dashboard-hand-statuses article > div {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  height: 16px;
+  overflow: hidden;
+}
+
+.glove-dashboard-hand-statuses i {
+  flex: 1;
+  min-width: 1px;
+  max-width: 4px;
+  background: var(--signal);
+  opacity: 0.78;
+}
+
+.glove-dashboard-status input[type="range"] {
+  width: 100%;
+  accent-color: var(--signal);
+}
+
+.glove-dashboard-color-scale {
+  display: flex;
+  justify-content: space-between;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.glove-dashboard-color-scale span {
+  margin-top: 13px;
+  color: rgba(238, 241, 250, 0.42);
+  font: 9px/1 "SFMono-Regular", Consolas, monospace;
+}
+
+.glove-alignment-panel {
+  position: fixed;
+  z-index: 50;
+  top: 96px;
+  left: 24px;
+  width: min(840px, calc(100vw - 48px));
+  max-height: calc(100vh - 132px);
+  overflow: auto;
+  border: 1px solid var(--trace);
+  border-radius: 5px;
+  background: rgba(17, 23, 37, 0.97);
+  box-shadow: 0 26px 72px rgba(0, 0, 0, 0.5);
+}
+
+.glove-alignment-drag-handle {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--trace);
+  color: rgba(238, 241, 250, 0.72);
+  font: 600 11px/1.4 "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.08em;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.glove-alignment-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto auto;
+  gap: 14px;
+  align-items: end;
+  padding: 14px;
+  border-bottom: 1px solid var(--trace);
+}
+
+.glove-alignment-hand {
+  min-width: 0;
+}
+
+.glove-alignment-hand > strong {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--touch);
+  font-size: 11px;
+}
+
+.glove-alignment-hand fieldset {
+  display: inline-flex;
+  gap: 8px;
+  margin: 0 8px 5px 0;
+  padding: 4px 7px 6px;
+  border: 1px solid rgba(37, 48, 71, 0.82);
+}
+
+.glove-alignment-hand legend,
+.glove-alignment-controls label {
+  color: rgba(238, 241, 250, 0.52);
+  font: 9px/1.3 "SFMono-Regular", Consolas, monospace;
+}
+
+.glove-alignment-controls button {
+  padding: 7px 12px;
+}
+
+.glove-alignment-matrices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 14px;
+  overflow-x: auto;
+}
+
+.matrix-strip {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  min-width: max-content;
+}
+
+.matrix-hand-title {
+  align-self: start;
+  width: 32px;
+  color: rgba(238, 241, 250, 0.45);
+  font: 9px/1.3 "SFMono-Regular", Consolas, monospace;
+  writing-mode: vertical-rl;
+}
+
+.matrix-cell {
+  margin: 0;
+  text-align: center;
+}
+
+.matrix-cell canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.matrix-cell figcaption {
+  margin-top: 5px;
+  color: rgba(238, 241, 250, 0.38);
+  font: 8px/1.2 "SFMono-Regular", Consolas, monospace;
+}
+
+.matrix-clickable {
+  cursor: crosshair;
+}
+
+.glove-calibration-card {
+  width: min(440px, calc(100vw - 40px));
+  padding: 24px;
+}
+
+.glove-calibration-card > strong {
+  font-size: 15px;
+}
+
+.glove-calibration-card p {
+  margin: 14px 0 22px;
+  color: rgba(238, 241, 250, 0.62);
+  line-height: 1.6;
+}
+
+.glove-calibration-actions,
+.device-setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+}
+
+.glove-calibration-actions button,
+.device-setup-actions button {
+  padding: 8px 15px;
+}
+
+.glove-calibration-actions button:last-child,
+.device-setup-actions button:first-child {
+  border-color: var(--signal);
+  background: var(--signal);
+  color: white;
+}
+
+.glove-calibration-toast {
+  position: fixed;
+  z-index: 70;
+  top: 74px;
+  left: 50%;
+  display: grid;
+  min-width: 260px;
+  padding: 12px 16px;
+  border: 1px solid var(--trace);
+  border-radius: 4px;
+  background: var(--instrument);
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.45);
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.glove-calibration-toast > span,
+.glove-calibration-toast small,
+.glove-calibration-toast li {
+  color: rgba(238, 241, 250, 0.5);
+  font: 9px/1.5 "SFMono-Regular", Consolas, monospace;
+}
+
+.glove-calibration-toast > strong {
+  margin: 3px 0;
+  color: var(--touch);
+  font-size: 17px;
+}
+
+.glove-calibration-toast.error > strong {
+  color: var(--alert);
+}
+
+.glove-calibration-toast ul {
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.device-setup-panel {
+  width: min(760px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  padding: 24px;
+  overflow: auto;
+}
+
+.device-setup-header {
+  display: grid;
+  grid-template-columns: 1fr minmax(240px, 0.8fr);
+  align-items: end;
+  gap: 24px;
+  padding-bottom: 19px;
+  border-bottom: 1px solid var(--trace);
+}
+
+.device-setup-header h2 {
+  margin: 5px 0 0;
+  font-size: 22px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+.device-setup-header p {
+  margin: 0;
+  color: rgba(238, 241, 250, 0.52);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.device-setup-hands {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  margin: 22px 0 16px;
+  border-top: 1px solid var(--trace);
+  border-bottom: 1px solid var(--trace);
+}
+
+.device-hand {
+  min-width: 0;
+  padding: 18px 20px 17px 0;
+}
+
+.device-hand + .device-hand {
+  padding-right: 0;
+  padding-left: 20px;
+  border-left: 1px solid var(--trace);
+}
+
+.device-hand-heading,
+.device-hand-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.device-hand-heading label {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.device-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(238, 241, 250, 0.48);
+  font: 9px/1.4 "SFMono-Regular", Consolas, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.device-state::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.device-state.online {
+  color: var(--touch);
+}
+
+.device-state.disconnected,
+.device-state.error {
+  color: var(--alert);
+}
+
+.device-state.connecting {
+  color: var(--signal);
+}
+
+.device-hand select {
+  width: 100%;
+  margin: 12px 0 9px;
+  padding: 9px 30px 9px 10px;
+  border: 1px solid var(--trace);
+  border-radius: 3px;
+  background: var(--workbench);
+  font: 11px/1.4 "SFMono-Regular", Consolas, monospace;
+}
+
+.device-hand-readout strong {
+  color: var(--touch);
+  font: 600 12px/1.4 "SFMono-Regular", Consolas, monospace;
+}
+
+.device-hand-readout span {
+  overflow: hidden;
+  color: rgba(238, 241, 250, 0.36);
+  font: 9px/1.4 "SFMono-Regular", Consolas, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-port-details {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  gap: 4px 7px;
+  margin: 12px 0 0;
+  color: rgba(238, 241, 250, 0.42);
+  font: 9px/1.45 "SFMono-Regular", Consolas, monospace;
+}
+
+.device-port-details dt {
+  color: rgba(238, 241, 250, 0.28);
+  text-transform: uppercase;
+}
+
+.device-port-details dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.device-touch-hint {
+  margin: 0;
+  color: rgba(238, 241, 250, 0.54);
+  font-size: 12px;
+}
+
+.device-touch-hint::before {
+  margin-right: 8px;
+  color: var(--touch);
+  content: "↳";
+}
+
+.device-setup-message,
+.device-setup-error {
+  margin: 10px 0 0;
+  font: 10px/1.5 "SFMono-Regular", Consolas, monospace;
+}
+
+.device-setup-message {
+  color: var(--touch);
+}
+
+.device-setup-error {
+  color: var(--alert);
+}
+
+.device-setup-actions {
+  margin-top: 22px;
+}
+
+@media (max-width: 820px) {
+  .glove-dashboard-status {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .glove-dashboard-status > header,
+  .glove-dashboard-hand-statuses {
+    grid-column: 1 / -1;
+  }
+
+  .glove-alignment-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .glove-alignment-matrices {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .glove-dashboard {
+    min-height: 720px;
+    overflow: auto;
+  }
+
+  .glove-dashboard-header {
+    align-items: flex-start;
+    padding: 11px 12px;
+  }
+
+  .glove-dashboard-header h1 {
+    font-size: 14px;
+  }
+
+  .glove-dashboard-actions {
+    gap: 4px;
+  }
+
+  .glove-dashboard-stage {
+    min-height: 380px;
+  }
+
+  .glove-dashboard-status {
+    gap: 14px;
+    padding: 14px 12px 26px;
+  }
+
+  .glove-alignment-panel {
+    inset: 52px 0 0;
+    width: 100%;
+    max-height: calc(100dvh - 52px);
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 0;
+    transform: none !important;
+  }
+
+  .glove-alignment-controls,
+  .glove-alignment-matrices,
+  .device-setup-header,
+  .device-setup-hands {
+    grid-template-columns: 1fr;
+  }
+
+  .device-setup-panel {
+    width: 100%;
+    max-height: calc(100dvh - 20px);
+    padding: 20px 16px max(20px, env(safe-area-inset-bottom));
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 8px 8px 0 0;
+  }
+
+  .device-setup-header {
+    gap: 10px;
+  }
+
+  .device-hand {
+    padding: 16px 0;
+  }
+
+  .device-hand + .device-hand {
+    padding: 16px 0;
+    border-top: 1px solid var(--trace);
+    border-left: 0;
+  }
+
+  .device-setup-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .device-setup-actions button:first-child {
+    width: 100%;
+  }
+
+  .glove-calibration-card {
+    width: 100%;
+    padding: 22px 18px max(22px, env(safe-area-inset-bottom));
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 8px 8px 0 0;
+  }
+}
