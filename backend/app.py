@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -126,7 +126,7 @@ def create_app(
             app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
         @app.get("/{path:path}")
-        def spa(path: str) -> FileResponse:
+        def spa(path: str, request: Request) -> FileResponse:
             if path in {"api", "ws"} or path.startswith(("api/", "ws/")):
                 raise HTTPException(status_code=404, detail="Not Found")
             requested = (resolved_web_dist / path).resolve()
@@ -136,6 +136,10 @@ def create_app(
                 and requested.is_file()
             ):
                 return FileResponse(requested)
+            if path and (
+                Path(path).suffix or "text/html" not in request.headers.get("accept", "")
+            ):
+                raise HTTPException(status_code=404, detail="Not Found")
             return FileResponse(resolved_web_dist / "index.html")
     else:
         @app.get("/{path:path}")

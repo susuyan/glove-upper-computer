@@ -81,7 +81,7 @@ $env:GLOVE_DATA_DIR = "C:\GloveData"
 
 Without `GLOVE_DATA_DIR`, configuration is stored in `.glove-upper-computer/config.json` under the project directory.
 
-To open the interface from another device on the same LAN, browse to `http://<host-lan-ip>:18780`. Allow inbound TCP port `18780` through the host firewall when necessary. Hostnames printed by the launcher may depend on local DNS; use the numeric LAN address if the hostname is not resolvable.
+To open the interface from another device on the same LAN, bind to `0.0.0.0` or a specific LAN interface and browse to `http://<host-lan-ip>:18780`. A loopback bind such as `127.0.0.1` is intentionally local-only and the launchers do not advertise a LAN URL for it. For wildcard binds, the launchers print a local URL and a LAN placeholder to replace with the host's numeric interface address. Allow inbound TCP port `18780` through the host firewall when necessary.
 
 ## Device setup and operation
 

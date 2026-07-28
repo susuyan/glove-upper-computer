@@ -82,9 +82,48 @@ def test_built_spa_and_assets_are_served(tmp_path: Path) -> None:
     client = TestClient(create_app(web_dist=dist))
 
     assert client.get("/").status_code == 200
-    assert client.get("/devices").text == "<div id='root'></div>"
+    assert client.get("/devices", headers={"Accept": "text/html"}).text == (
+        "<div id='root'></div>"
+    )
     assert client.get("/real_man_hand.glb").content == b"glb"
     assert client.get("/assets/app.js").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/real_man_hand.glb", "/missing.js", "/missing.css", "/missing.wasm"],
+)
+def test_missing_static_resource_is_not_handled_by_spa_fallback(
+    tmp_path: Path,
+    path: str,
+) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<div id='root'></div>", encoding="utf-8")
+
+    response = TestClient(create_app(web_dist=dist)).get(
+        path,
+        headers={"Accept": "text/html"},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
+
+
+def test_extensionless_non_navigation_request_does_not_receive_spa(
+    tmp_path: Path,
+) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<div id='root'></div>", encoding="utf-8")
+
+    response = TestClient(create_app(web_dist=dist)).get(
+        "/devices",
+        headers={"Accept": "application/json"},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
 
 
 def test_unknown_api_route_is_not_handled_by_spa_fallback(tmp_path: Path) -> None:
@@ -120,9 +159,8 @@ def test_spa_does_not_serve_files_outside_web_build(tmp_path: Path) -> None:
     client = TestClient(create_app(web_dist=web_dist))
     response = client.get("/%2e%2e/secret.txt")
 
-    assert response.status_code == 200
-    assert response.text == "<main>safe</main>"
-    assert "not for the web" not in response.text
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not Found"}
 
 
 def test_injected_manager_lifecycle_and_devices_contract(
