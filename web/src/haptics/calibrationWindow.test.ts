@@ -36,4 +36,12 @@ describe('calibration window position', () => {
       y: 0,
     })
   })
+
+  it('isolates storage failures while saving a position', () => {
+    const storage = {
+      setItem: () => { throw new Error('storage unavailable') },
+    }
+
+    expect(() => saveCalibrationWindowPosition({ x: 12, y: -8 }, storage)).not.toThrow()
+  })
 })

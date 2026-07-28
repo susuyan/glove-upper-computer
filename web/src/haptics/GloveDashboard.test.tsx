@@ -68,6 +68,16 @@ function memoryStorage(): Storage {
   }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
 const devices: DevicesResponse = {
   ports: [],
   mapping: { left: null, right: null },
@@ -188,6 +198,80 @@ describe('GloveDashboard', () => {
     expect(screen.getByText('Partial failure')).toBeTruthy()
     expect(screen.getByText('Left hand: calibrated (12 bytes)')).toBeTruthy()
     expect(screen.getByText('Right hand: failed (offline)')).toBeTruthy()
+  })
+
+  it('captures the calibration callback when a run starts and does not reset on rerender', async () => {
+    const response: CalibrationResponse = {
+      ok: true,
+      hands: { left: { ok: true, bytes: 12 } },
+    }
+    const firstCalibrate = vi.fn(async () => response)
+    const replacementCalibrate = vi.fn(async () => response)
+    const { rerender } = render(
+      <GloveDashboard devices={devices} onOpenDevices={vi.fn()} calibrate={firstCalibrate} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Glove Calibrate / 手套校准' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    await act(async () => vi.advanceTimersByTime(4_000))
+    expect(screen.getByText('6s')).toBeTruthy()
+    rerender(
+      <GloveDashboard devices={devices} onOpenDevices={vi.fn()} calibrate={replacementCalibrate} />,
+    )
+    await act(async () => vi.advanceTimersByTime(3_999))
+    expect(firstCalibrate).not.toHaveBeenCalled()
+    expect(replacementCalibrate).not.toHaveBeenCalled()
+
+    await act(async () => vi.advanceTimersByTime(1))
+    expect(firstCalibrate).toHaveBeenCalledOnce()
+    expect(replacementCalibrate).not.toHaveBeenCalled()
+    expect(screen.getByText('2s')).toBeTruthy()
+  })
+
+  it('ignores an old pending response after a new calibration run starts', async () => {
+    const oldRun = deferred<CalibrationResponse>()
+    const firstCalibrate = vi.fn(() => oldRun.promise)
+    const secondCalibrate = vi.fn(async (): Promise<CalibrationResponse> => ({
+      ok: true,
+      hands: { left: { ok: true, bytes: 22 } },
+    }))
+    const { rerender } = render(
+      <GloveDashboard devices={devices} onOpenDevices={vi.fn()} calibrate={firstCalibrate} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Glove Calibrate / 手套校准' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await act(async () => vi.advanceTimersByTime(10_000))
+    expect(firstCalibrate).toHaveBeenCalledOnce()
+
+    rerender(
+      <GloveDashboard devices={devices} onOpenDevices={vi.fn()} calibrate={secondCalibrate} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Glove Calibrate / 手套校准' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(screen.getByText('10s')).toBeTruthy()
+
+    await act(async () => oldRun.resolve({
+      ok: true,
+      hands: { left: { ok: true, bytes: 11 } },
+    }))
+    expect(screen.getByText('10s')).toBeTruthy()
+    expect(screen.queryByText('Left hand: calibrated (11 bytes)')).toBeNull()
+
+    await act(async () => vi.advanceTimersByTime(10_000))
+    expect(secondCalibrate).toHaveBeenCalledOnce()
+    expect(screen.getByText('Left hand: calibrated (22 bytes)')).toBeTruthy()
+  })
+
+  it('keeps alignment calibration in memory when localStorage persistence fails', () => {
+    const storage = memoryStorage()
+    storage.setItem = () => { throw new Error('storage unavailable') }
+    vi.stubGlobal('localStorage', storage)
+    render(<GloveDashboard devices={devices} onOpenDevices={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Align / 对齐' }))
+    const leftMirror = screen.getByLabelText('left mirror') as HTMLInputElement
+
+    expect(() => fireEvent.click(leftMirror)).not.toThrow()
+    expect(leftMirror.checked).toBe(true)
   })
 
   it('keeps both live hand objects rendered when only one hand is online', () => {

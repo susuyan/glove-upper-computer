@@ -36,7 +36,11 @@ export function saveCalibrationWindowPosition(
   position: CalibrationWindowPosition,
   storage: Pick<Storage, 'setItem'> | null = defaultStorage(),
 ): void {
-  storage?.setItem(CALIBRATION_WINDOW_POSITION_STORAGE_KEY, JSON.stringify(position))
+  try {
+    storage?.setItem(CALIBRATION_WINDOW_POSITION_STORAGE_KEY, JSON.stringify(position))
+  } catch {
+    // Position persistence is optional; dragging must remain usable.
+  }
 }
 
 function defaultStorage(): Storage | null {

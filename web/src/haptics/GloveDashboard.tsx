@@ -39,7 +39,13 @@ interface GloveDashboardProps {
   calibrate?: () => Promise<CalibrationResponse>
 }
 
+interface ActiveCalibrationRun {
+  id: number
+  calibrate: () => Promise<CalibrationResponse>
+}
+
 interface PendingCalibration {
+  runId: number
   result?: CalibrationResponse
   error?: string
 }
@@ -79,7 +85,9 @@ export function GloveDashboard({
     right: [],
   })
   const [calibrationState, setCalibrationState] = useState<CalibrationState>({ phase: 'idle' })
-  const pendingCalibrationRef = useRef<PendingCalibration>({})
+  const calibrationRunCounterRef = useRef(0)
+  const activeCalibrationRunRef = useRef<ActiveCalibrationRun | null>(null)
+  const pendingCalibrationRef = useRef<PendingCalibration | null>(null)
 
   useEffect(() => {
     const sample = () => {
@@ -97,6 +105,8 @@ export function GloveDashboard({
 
   useEffect(() => {
     if (calibrationState.phase !== 'running') return undefined
+    const run = activeCalibrationRunRef.current
+    if (run === null) return undefined
     let elapsed = 0
     let sent = false
     const interval = window.setInterval(() => {
@@ -112,16 +122,18 @@ export function GloveDashboard({
         setCalibrationState((current) => (
           current.phase === 'running' ? { ...current, sent: true } : current
         ))
-        void calibrate().then((result) => {
-          pendingCalibrationRef.current = { result }
+        void run.calibrate().then((result) => {
+          if (activeCalibrationRunRef.current?.id !== run.id) return
+          pendingCalibrationRef.current = { runId: run.id, result }
           setCalibrationState((current) => (
             current.phase === 'running' && current.remaining <= 0
               ? { phase: 'done', hands: result.hands }
               : current
           ))
         }).catch((error: unknown) => {
+          if (activeCalibrationRunRef.current?.id !== run.id) return
           const message = error instanceof Error ? error.message : 'Calibration request failed'
-          pendingCalibrationRef.current = { error: message }
+          pendingCalibrationRef.current = { runId: run.id, error: message }
           setCalibrationState((current) => (
             current.phase === 'running' && current.remaining <= 0
               ? { phase: 'error', message }
@@ -133,12 +145,15 @@ export function GloveDashboard({
       if (elapsed >= GLOVE_CALIBRATION_TOTAL_SECONDS) {
         window.clearInterval(interval)
         const pending = pendingCalibrationRef.current
-        if (pending.result) setCalibrationState({ phase: 'done', hands: pending.result.hands })
-        else if (pending.error) setCalibrationState({ phase: 'error', message: pending.error })
+        if (pending?.runId === run.id && pending.result) {
+          setCalibrationState({ phase: 'done', hands: pending.result.hands })
+        } else if (pending?.runId === run.id && pending.error) {
+          setCalibrationState({ phase: 'error', message: pending.error })
+        }
       }
     }, 1_000)
     return () => window.clearInterval(interval)
-  }, [calibrate, calibrationState.phase])
+  }, [calibrationState.phase])
 
   useEffect(() => {
     if (calibrationState.phase !== 'done' && calibrationState.phase !== 'error') return undefined
@@ -150,7 +165,11 @@ export function GloveDashboard({
     setCalibration((current) => {
       const next = structuredClone(current)
       mutate(next)
-      saveCalibration(next)
+      try {
+        saveCalibration(next)
+      } catch {
+        // Persistence is best-effort; keep the live alignment update.
+      }
       return next
     })
   }
@@ -171,12 +190,26 @@ export function GloveDashboard({
   }
 
   const beginCalibration = () => {
-    pendingCalibrationRef.current = {}
+    const runId = ++calibrationRunCounterRef.current
+    activeCalibrationRunRef.current = { id: runId, calibrate }
+    pendingCalibrationRef.current = null
     setCalibrationState({
       phase: 'running',
       remaining: GLOVE_CALIBRATION_TOTAL_SECONDS,
       sent: false,
     })
+  }
+
+  const openCalibrationConfirmation = () => {
+    activeCalibrationRunRef.current = null
+    pendingCalibrationRef.current = null
+    setCalibrationState({ phase: 'confirm' })
+  }
+
+  const cancelCalibration = () => {
+    activeCalibrationRunRef.current = null
+    pendingCalibrationRef.current = null
+    setCalibrationState({ phase: 'idle' })
   }
 
   return (
@@ -191,8 +224,8 @@ export function GloveDashboard({
           <PanelIconButton
             icon={Settings2}
             label="Glove Calibrate / 手套校准"
-            disabled={calibrationState.phase === 'running'}
-            onClick={() => setCalibrationState({ phase: 'confirm' })}
+            disabled={calibrationState.phase === 'running' && calibrationState.remaining > 0}
+            onClick={openCalibrationConfirmation}
           />
           <PanelIconButton
             icon={ScanLine}
@@ -275,7 +308,7 @@ export function GloveDashboard({
       <CalibrationDialog
         state={calibrationState}
         onConfirm={beginCalibration}
-        onCancel={() => setCalibrationState({ phase: 'idle' })}
+        onCancel={cancelCalibration}
       />
     </main>
   )

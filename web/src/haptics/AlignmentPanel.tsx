@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 
 import type { HandCalibration } from '../glove/calibration'
@@ -41,10 +41,14 @@ export function AlignmentPanel({
 }: AlignmentPanelProps) {
   const positionRef = useRef(position)
   positionRef.current = position
+  const cleanupDragRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => cleanupDragRef.current?.(), [])
 
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
     event.preventDefault()
+    cleanupDragRef.current?.()
     const startPosition = positionRef.current
     const startPointer = { x: event.clientX, y: event.clientY }
     const move = (moveEvent: PointerEvent) => {
@@ -55,13 +59,24 @@ export function AlignmentPanel({
       positionRef.current = next
       onPositionChange(next)
     }
-    const stop = () => {
-      saveCalibrationWindowPosition(positionRef.current)
+    const cleanupDrag = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', cancel)
+      if (cleanupDragRef.current === cleanupDrag) cleanupDragRef.current = null
     }
+    const stop = () => {
+      try {
+        saveCalibrationWindowPosition(positionRef.current)
+      } finally {
+        cleanupDrag()
+      }
+    }
+    const cancel = () => cleanupDrag()
+    cleanupDragRef.current = cleanupDrag
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', stop, { once: true })
+    window.addEventListener('pointercancel', cancel, { once: true })
   }
 
   const injectTaxel = (hand: Hand) => (part: GlovePartKey, row: number, col: number) => {
