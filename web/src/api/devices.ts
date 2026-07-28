@@ -33,11 +33,10 @@ export interface DevicesResponse {
   hands: Record<Hand, HandRuntimeState>
 }
 
-export interface CalibrationHandResult {
-  ok: boolean
-  bytes?: number
-  error?: string
-}
+export type CalibrationHandResult =
+  | { ok: true, bytes: number, error?: never }
+  | { ok: false, error: string, bytes?: never }
+  | { ok: false, bytes: number, error?: never }
 
 export interface CalibrationResponse {
   ok: boolean
@@ -146,13 +145,14 @@ function parseDevicesResponse(value: unknown): DevicesResponse | null {
   return { ports, mapping, hands: { left, right } }
 }
 
-function parseCalibrationResponse(value: unknown): CalibrationResponse | null {
+function parseCalibrationResponse(value: unknown, status: 200 | 207): CalibrationResponse | null {
   if (!isRecord(value) || typeof value.ok !== 'boolean' || !isRecord(value.hands)) return null
   const entries = Object.entries(value.hands)
   if (entries.length === 0) return null
 
   const hands: Partial<Record<Hand, CalibrationHandResult>> = {}
   let hasFailure = false
+  let hasSuccess = false
   for (const [handName, result] of entries) {
     if (!isHand(handName) || !isRecord(result) || typeof result.ok !== 'boolean') return null
 
@@ -161,25 +161,25 @@ function parseCalibrationResponse(value: unknown): CalibrationResponse | null {
     if (result.ok) {
       if (!isNonNegativeFiniteInteger(bytes) || error !== undefined) return null
       hands[handName] = { ok: true, bytes }
+      hasSuccess = true
       continue
     }
 
-    const hasBytes = bytes !== undefined
-    const hasError = error !== undefined
-    if ((hasBytes && !isNonNegativeFiniteInteger(bytes))
-      || (hasError && (typeof error !== 'string' || error.trim().length === 0))
-      || (!hasBytes && !hasError)) {
-      return null
-    }
     hasFailure = true
+    if (bytes !== undefined) {
+      if (!isNonNegativeFiniteInteger(bytes) || error !== undefined) return null
+      hands[handName] = { ok: false, bytes }
+      continue
+    }
+    if (typeof error !== 'string' || error.trim().length === 0) return null
     hands[handName] = {
       ok: false,
-      ...(hasBytes ? { bytes } : {}),
-      ...(hasError ? { error } : {}),
+      error,
     }
   }
 
-  if ((value.ok && hasFailure) || (!value.ok && !hasFailure)) return null
+  if (status === 200 && (!value.ok || hasFailure)) return null
+  if (status === 207 && (value.ok || !hasSuccess || !hasFailure)) return null
   return { ok: value.ok, hands }
 }
 
@@ -218,9 +218,10 @@ export async function saveDeviceMapping(
 
 export async function calibrateZero(fetcher: Fetcher = fetch): Promise<CalibrationResponse> {
   const response = await fetcher('/api/calibration/zero', { method: 'POST' })
-  if (response.status === 409) throw new Error('Calibration failed')
-  if (response.status !== 200 && response.status !== 207) throw new Error('Calibration failed')
-  const result = parseCalibrationResponse(await readJson(response))
+  const status = response.status
+  if (status === 409) throw new Error('Calibration failed')
+  if (status !== 200 && status !== 207) throw new Error('Calibration failed')
+  const result = parseCalibrationResponse(await readJson(response), status)
   if (result === null) throw new Error('Invalid calibration response')
   return result
 }
